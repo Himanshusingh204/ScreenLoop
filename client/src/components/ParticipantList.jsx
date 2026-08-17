@@ -29,14 +29,13 @@ export const ParticipantList = memo(function ParticipantList({
         return (
           <div key={p.socketId} className="participant-item" role="listitem">
             {/* Avatar */}
-            <div
+            <img
               className="avatar"
-              style={{ background: avatarColor(p.name) }}
+              src={`https://api.dicebear.com/7.x/${getAvatarCollection(p.gender)}/svg?seed=${encodeURIComponent(p.name)}`}
+              alt={`${p.name} avatar`}
               title={p.name}
-              aria-hidden="true"
-            >
-              {p.name.charAt(0).toUpperCase()}
-            </div>
+              style={{ background: avatarColor(p.name), objectFit: 'cover' }}
+            />
 
             {/* Name */}
             <span className="participant-name" title={p.name}>
@@ -88,6 +87,18 @@ export const ParticipantList = memo(function ParticipantList({
     </div>
   );
 });
+
+/** Return the appropriate DiceBear collection based on gender */
+function getAvatarCollection(gender) {
+  switch (gender) {
+    case 'male':
+      return 'adventurer';
+    case 'female':
+      return 'lorelei';
+    default:
+      return 'bottts'; // fun robots for other/neutral
+  }
+}
 
 /** Generate a deterministic harmonious color from a name string */
 function avatarColor(name) {

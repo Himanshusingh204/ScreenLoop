@@ -54,3 +54,7 @@ logs/
 *.bak
 .gemini/
 .agents/
+
+# Private Docs
+GIT_CHEATSHEET.md
+AI_OVERVIEW.md
