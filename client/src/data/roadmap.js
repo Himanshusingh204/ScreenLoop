@@ -10,7 +10,7 @@ export const ROADMAP_PHASES = [
       { title: 'Hybrid fallback to WebRTC mesh without credentials', status: 'done' },
       { title: 'LiveKit JWT access token minting with PIN verification', status: 'done' },
       { title: 'Picture-in-Picture floating toggle on video stage', status: 'done' },
-      { title: 'E2EE Insertable Streams media frame encryption', status: 'done' },
+      { title: 'E2EE Insertable Streams media frame encryption', status: 'planned' },
     ],
   },
   {
@@ -23,7 +23,7 @@ export const ROADMAP_PHASES = [
       { title: 'Message timestamps', status: 'done' },
       { title: 'Real-time floating emoji reaction bursts', status: 'done' },
       { title: 'Live typing indicators with auto-cleanup timer', status: 'done' },
-      { title: 'Chat message search & filter', status: 'planned' },
+      { title: 'Chat message search & filter', status: 'done' },
     ],
   },
   {

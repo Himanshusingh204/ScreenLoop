@@ -44,7 +44,7 @@ export default function MeetLanding() {
     <div className="page-wrapper">
       <SiteHeader />
 
-      <main className="meet-landing-content" style={{ minHeight: 'calc(100vh - 160px)', padding: 'var(--space-8) var(--space-4)' }}>
+      <main id="main-content" tabIndex={-1} className="meet-landing-content" style={{ minHeight: 'calc(100vh - 160px)', padding: 'var(--space-8) var(--space-4)' }}>
         <motion.div
           className="container"
           style={{ maxWidth: '1000px', margin: '0 auto' }}
@@ -100,7 +100,7 @@ export default function MeetLanding() {
                 lineHeight: 1.6,
               }}
             >
-              Connect face-to-face with friends and teammates. Crystal-clear voice, high-definition camera, instant screen sharing, and peer-to-peer security.
+              Connect face-to-face with friends and teammates. Crystal-clear voice, high-definition camera, instant screen sharing, and encrypted connections.
             </p>
 
             {/* Main Action Launcher Card */}
@@ -197,6 +197,7 @@ export default function MeetLanding() {
 
           {/* Features Grid */}
           <motion.div
+            className="meet-feature-grid"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
@@ -241,7 +242,7 @@ export default function MeetLanding() {
               </div>
               <h4 style={{ fontWeight: 600, marginBottom: '6px' }}>Direct & Private</h4>
               <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Audio and video stream directly between browsers — zero accounts and zero tracking.
+                Audio and video stream directly between browsers over encrypted WebRTC — zero accounts and zero tracking.
               </p>
             </motion.div>
           </motion.div>
