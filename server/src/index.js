@@ -10,13 +10,15 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-const { stopRoomSweep, listRooms, getRoom, verifyPin, normalizeGender } = require('./roomManager');
-const { checkPinBruteForce, recordFailedPin, resetFailedPin } = require('./rateLimiter');
+const { stopRoomSweep, listRooms, countMeets, getRoom, verifyPin, normalizeGender } = require('./roomManager');
+const { getClientKey, checkPinBruteForce, recordFailedPin, resetFailedPin } = require('./rateLimiter');
 const { registerHandlers } = require('./socketHandlers');
 const { generateLiveKitToken, LIVEKIT_URL } = require('./livekitToken');
 const logger = require('./logger');
+const { attachRedisAdapter } = require('./redisAdapter');
+const { register, tokenRequests, registerGauges } = require('./metrics');
 
-const MAX_IP_CONNECTIONS = 5;
+const MAX_IP_CONNECTIONS = parseInt(process.env.MAX_IP_CONNECTIONS, 10) || 5;
 const connectedIPs = new Map();
 
 const rateLimit = require('express-rate-limit');
@@ -26,6 +28,7 @@ const server = http.createServer(app);
 
 // ─── Disable X-Powered-By ───────────────────────────────────────────────────
 app.disable('x-powered-by');
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
 
 // ─── Dynamic Origin Validator ───────────────────────────────────────────────
 const explicitOrigins = process.env.ALLOWED_ORIGIN
@@ -98,6 +101,8 @@ const io = new Server(server, {
   transports: ['websocket', 'polling'],
 });
 
+attachRedisAdapter(io, process.env.REDIS_URL);
+
 // ─── Health Check ────────────────────────────────────────────────────────────
 app.get('/health', (req, res) => {
   res.json({
@@ -106,6 +111,19 @@ app.get('/health', (req, res) => {
     timestamp: Date.now(),
     version: process.env.npm_package_version || '1.0.0',
   });
+});
+
+app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+registerGauges({
+  countRooms: () => listRooms().length,
+  countMeets,
+  countSockets: () => io.engine.clientsCount,
+});
+// shortcut: /metrics is open; restrict at the ingress (or add a bearer) before exposing publicly.
+app.get('/metrics', async (req, res) => {
+  res.set('Content-Type', register.contentType);
+  res.end(await register.metrics());
 });
 
 // ─── Room Listing (Phase 1: gated — prevents unauthenticated enumeration) ───
@@ -150,6 +168,7 @@ app.get('/api/rooms', (req, res) => {
 
 // ─── LiveKit Token Minting ──────────────────────────────────────────────────
 app.post('/api/token', tokenLimiter, async (req, res) => {
+  tokenRequests.inc();
   try {
     const { roomId, participantName, pin, isHost, gender } = req.body || {};
 
@@ -199,7 +218,7 @@ app.post('/api/token', tokenLimiter, async (req, res) => {
 
 // ─── Socket.io Connection ────────────────────────────────────────────────────
 io.on('connection', (socket) => {
-  const clientIP = socket.handshake.address;
+  const clientIP = getClientKey(socket);
   const ipCount = (connectedIPs.get(clientIP) || 0) + 1;
   connectedIPs.set(clientIP, ipCount);
 
