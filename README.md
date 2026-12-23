@@ -224,7 +224,7 @@ The signaling/token server is lightweight and can run on free or low-cost cloud 
    - **Start Command**: `node src/index.js`
 4. Set Environment Variables:
    - `PORT`: `4000`
-   - `ALLOWED_ORIGIN`: Your deployed Vercel frontend URL (e.g., `https://screenloop.vercel.app`).
+   - `ALLOWED_ORIGIN`: Your deployed Vercel frontend URL (e.g., `https://screen-loop.vercel.app`).
    - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`: LiveKit credentials (optional; enables SFU).
 
 ### Environment Variables
