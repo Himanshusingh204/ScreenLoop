@@ -5,7 +5,7 @@ Screenloop is a high-performance, zero-friction peer-to-peer watch party and vid
 ---
 
 ## 📋 Prerequisites
-- **Node.js**: v18.0.0 or higher
+- **Node.js**: v20 or higher
 - **npm**: v9.0.0 or higher
 - *(Optional)* **Docker & Docker Compose** for containerized deployment.
 

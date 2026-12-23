@@ -157,7 +157,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full breakdown.
 
 ### Prerequisites
 
-- **Node.js**: `v18.0.0` or higher (`v20.x` LTS recommended)
+- **Node.js**: `v20` or higher
 - **npm**: `v9.0.0` or higher
 - Modern Chromium, Gecko, or WebKit browser with WebRTC support (Chrome, Edge, Firefox, Brave, Safari 15+)
 
@@ -224,7 +224,7 @@ The signaling/token server is lightweight and can run on free or low-cost cloud 
    - **Start Command**: `node src/index.js`
 4. Set Environment Variables:
    - `PORT`: `4000`
-   - `ALLOWED_ORIGIN`: Your deployed Vercel frontend URL (e.g., `https://screenloop.vercel.app`).
+   - `ALLOWED_ORIGIN`: Your deployed Vercel frontend URL (e.g., `https://screen-loop.vercel.app`).
    - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`: LiveKit credentials (optional; enables SFU).
 
 ### Environment Variables
