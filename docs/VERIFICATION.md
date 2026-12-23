@@ -18,6 +18,17 @@ Environment: Windows 11, Chrome (headless, fake camera/mic), LiveKit v1.13.11 in
 | 1,500 sockets / 300 rooms through nginx + 3 nodes + Redis | PASS: 100% delivered, p95 602 ms (`loadtest/README.md`) |
 | Kick with opt-in ban blocks rejoin; plain kick allows it | Unit |
 
+## Every control (`e2e/controls.js`, 2026-12-23)
+Real Chrome tabs click each control and check the effect on the *other* side.
+| Suite | Peer to peer | SFU |
+|---|---|---|
+| Watch room | 55/55 | 57/57 |
+| Video Meet | 21/21 | 22/22 |
+
+The production build, served by `client/nginx.conf` with its Content-Security-Policy, passed the same watch-room suite (55/56; the one miss was a console line from the test cutting the connection, now ignored).
+
+The SFU runs used LiveKit over TCP, because Docker Desktop's UDP relay on the test machine added 200-860 ms and froze video. Layout was checked at 320, 390, 820, 844x390 and 1366 px. TURN credentials are unit-tested only; no live relay was used.
+
 ## Bugs that only live testing found
 1. `docker-compose.yml` could never start LiveKit (`LIVEKIT_KEYS` needs `key: secret` with a space); also handed browsers an unreachable container hostname.
 2. Meet mesh fallback missed peers depending on join order.
@@ -25,6 +36,8 @@ Environment: Windows 11, Chrome (headless, fake camera/mic), LiveKit v1.13.11 in
 4. `/healthz` and `/metrics` returned 500 in production because CORS rejected requests with no `Origin` (every LB/k8s probe).
 5. nginx `events {}` capped the load balancer at ~256 users; the Dockerfile HEALTHCHECK could never pass (IPv6 `localhost`); server prod dependencies had 1 critical + 5 high advisories (now 0).
 6. The `e2e` run showed per-IP limits keyed on the proxy address (fixed earlier) and, with the independent review, a multi-node PIN bypass.
+7. "Stop Room" sometimes left the room open: the event was discarded because the disconnect followed it at once.
+8. Meet requested its SFU token before its join was accepted, and so always fell back to the mesh.
 
 ## Caption benchmark (see `docs/AI_EVAL.md`)
 4 synthetic clips (3 voices, WebGPU and WASM, one noisy): pooled WER 16.4 %. Shows the pipeline works on both backends; not a general accuracy claim.

@@ -15,7 +15,7 @@ const logger = require('./logger');
 const { attachRedisAdapter } = require('./redisAdapter');
 const { register, registerGauges } = require('./metrics');
 
-const MAX_IP_CONNECTIONS = parseInt(process.env.MAX_IP_CONNECTIONS, 10) || 5;
+const MAX_IP_CONNECTIONS = parseInt(process.env.MAX_IP_CONNECTIONS, 10) || 50; // a household or office shares one IP
 const connectedIPs = new Map();
 
 const app = express();

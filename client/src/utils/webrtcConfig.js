@@ -16,12 +16,19 @@ function parseUrls(raw, fallback) {
     .filter(Boolean);
 }
 
+// Short-lived TURN credentials the signaling server hands over on joining (TURN_URLS + TURN_SECRET there)
+let issued = null;
+export function setTurnServers(list) {
+  issued = Array.isArray(list) && list.length ? list : null;
+}
+
 export function getIceServers() {
   const servers = [...DEFAULT_STUN];
+  if (issued) return { iceServers: [...servers, ...issued] };
 
   // Optional env overrides (comma-separated TURN URLs + shared credential).
   // Vite exposes only VITE_* vars to the browser — never put long-lived secrets here.
-  // Production should mint short-lived TURN creds via GET /api/turn-credentials (Phase C).
+  // Production should set TURN_URLS and TURN_SECRET on the signaling server instead.
   const turnUrls = parseUrls(import.meta.env.VITE_TURN_URLS, []);
   const username = import.meta.env.VITE_TURN_USERNAME;
   const credential = import.meta.env.VITE_TURN_CREDENTIAL;
@@ -53,8 +60,8 @@ export function getIceServers() {
   // Prod without TURN configured: STUN only (works for most NATs, fails for symmetric).
   if (!turnUrls.length && import.meta.env.PROD) {
     console.warn(
-      '[webrtc] No TURN configured (VITE_TURN_URLS). Calls may fail behind symmetric NAT. ' +
-        'Set TURN env vars or deploy coturn (see MASTER_AUDIT_PLAN Phase C).'
+      '[webrtc] No TURN configured. Calls may fail behind symmetric NAT. ' +
+        'Set TURN_URLS and TURN_SECRET on the signaling server (see DEPLOYMENT.md).'
     );
   }
 
@@ -65,6 +72,3 @@ export function getIceServers() {
 
   return { iceServers: servers };
 }
-
-// Prebuilt config for call sites that need a static object.
-export const ICE_SERVERS = getIceServers();

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getIceServers } from '../webrtcConfig';
+import { getIceServers, setTurnServers } from '../webrtcConfig';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -18,6 +18,14 @@ describe('getIceServers', () => {
       { urls: 'turn:a.example:3478', username: 'u', credential: 'p' },
       { urls: 'turn:b.example:443', username: 'u', credential: 'p' },
     ]);
+  });
+
+  it('prefers short-lived credentials issued by the server, and forgets them when none come', () => {
+    const turn = { urls: ['turn:t.example'], username: '1:x', credential: 'c' };
+    setTurnServers([turn]);
+    expect(getIceServers().iceServers.at(-1)).toEqual(turn);
+    setTurnServers(undefined);
+    expect(getIceServers().iceServers).not.toContainEqual(turn);
   });
 
   it('keeps TURN urls without credentials when none provided', () => {

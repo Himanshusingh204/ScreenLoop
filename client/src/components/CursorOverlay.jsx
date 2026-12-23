@@ -10,6 +10,7 @@ import React, { useState, useEffect, useRef } from 'react';
 export function CursorOverlay({ socket, isHost, roomId }) {
   const [remotePos, setRemotePos] = useState(null);
   const lastEmitRef = useRef(0);
+  const layerRef = useRef(null);
 
   // Viewer: receive pointer sync
   useEffect(() => {
@@ -23,7 +24,7 @@ export function CursorOverlay({ socket, isHost, roomId }) {
   useEffect(() => {
     if (!isHost || !socket) return;
 
-    const target = document.querySelector('.room-video-area');
+    const target = layerRef.current?.closest('.video-wrapper');
     if (!target) return;
 
     const handleMouseMove = (e) => {
@@ -31,7 +32,7 @@ export function CursorOverlay({ socket, isHost, roomId }) {
       if (now - lastEmitRef.current < 40) return; // ~25 fps throttle
       lastEmitRef.current = now;
 
-      const rect = target.getBoundingClientRect();
+      const rect = layerRef.current.getBoundingClientRect(); // the picture, not the letterbox around it
       const x = (e.clientX - rect.left) / rect.width;
       const y = (e.clientY - rect.top) / rect.height;
 
@@ -54,7 +55,7 @@ export function CursorOverlay({ socket, isHost, roomId }) {
   }, [socket, isHost, roomId]);
 
   return (
-    <div className="cursor-overlay" style={{ pointerEvents: 'none' }}>
+    <div ref={layerRef} className="cursor-overlay" style={{ pointerEvents: 'none' }}>
       {!isHost && remotePos && remotePos.x >= 0 && remotePos.y >= 0 && (
         <div
           className="shared-pointer"

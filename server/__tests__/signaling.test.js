@@ -95,7 +95,7 @@ describe('meet events', () => {
     fire(s, 'meet:join', { meetId: 'bad id!', name: 'A' });
     fire(s, 'meet:join', { meetId: 'okid', name: '' });
     fire(s, 'meet:join', undefined);
-    expect(s.emits).toHaveLength(0);
+    expect(s.emits.map((e) => e.event)).toEqual(['room:error']); // the bad link is reported, nothing is joined
     expect(getMeet('okid')).toBeNull();
 
     fire(s, 'meet:join', { meetId: 'm2', name: 'A' });

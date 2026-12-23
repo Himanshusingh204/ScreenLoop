@@ -2,7 +2,7 @@
 const { chromium } = require('playwright-core');
 const { RoomServiceClient } = require('livekit-server-sdk');
 
-const APP = 'http://localhost:5173';
+const APP = process.env.APP || 'http://localhost:5173';
 const ROOM = `m${Date.now().toString(36)}`.slice(0, 12);
 const ARGS = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'];
 const log = (...a) => console.log(...a);

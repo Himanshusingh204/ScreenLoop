@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { X, PaperPlaneRight } from '../icons';
+import { formatChatTime } from '../../utils/formatTime';
+import { linkifyText } from '../../utils/linkify';
 
 export default function MeetChatDrawer({ messages, onSend, onClose }) {
   const [text, setText] = useState('');
@@ -12,8 +14,7 @@ export default function MeetChatDrawer({ messages, onSend, onClose }) {
   const handleSend = (e) => {
     e.preventDefault();
     if (!text.trim()) return;
-    onSend(text.trim());
-    setText('');
+    if (onSend(text.trim()) !== false) setText(''); // not sent (offline): keep what they typed
   };
 
   return (
@@ -34,11 +35,15 @@ export default function MeetChatDrawer({ messages, onSend, onClose }) {
                 No messages yet. Say hello!
               </p>
             )}
-            {messages.map((msg, i) => (
-              <div key={i} className="meet-chat-msg">
+            {messages.map((msg) => (
+              <div key={msg.id} className="meet-chat-msg">
                 <div className="meet-chat-msg-name">{msg.name}</div>
-                <div className="meet-chat-msg-text">{msg.text}</div>
-                {msg.time && <div className="meet-chat-msg-time">{msg.time}</div>}
+                <div className="meet-chat-msg-text">
+                  {linkifyText(msg.text).map((seg, i) => (seg.type === 'link'
+                    ? <a key={i} href={seg.value} target="_blank" rel="noopener noreferrer">{seg.value}</a>
+                    : <span key={i}>{seg.value}</span>))}
+                </div>
+                <div className="meet-chat-msg-time">{formatChatTime(msg.timestamp)}</div>
               </div>
             ))}
             <div ref={messagesEndRef} />

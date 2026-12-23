@@ -2,6 +2,9 @@
 import React, { memo } from 'react';
 import { Crown, Trash } from './icons';
 
+// Drawn locally: an avatar service would learn who is in the room
+const AVATARS = { male: '👨', female: '👩', neutral: '🙂' };
+
 /**
  * @param {object} props
  * @param {Array<{socketId: string, name: string, isHost: boolean}>} props.participants
@@ -29,13 +32,9 @@ export const ParticipantList = memo(function ParticipantList({
         return (
           <div key={p.socketId} className="participant-item" role="listitem">
             {/* Avatar */}
-            <img
-              className="avatar"
-              src={`https://api.dicebear.com/7.x/${getAvatarCollection(p.gender)}/svg?seed=${encodeURIComponent(p.name)}&gender=${p.gender || 'neutral'}`}
-              alt={`${p.name} avatar`}
-              title={p.name}
-              style={{ background: avatarColor(p.name), objectFit: 'cover' }}
-            />
+            <span className="avatar" style={{ background: avatarColor(p.name) }} aria-hidden="true">
+              {AVATARS[p.gender] || AVATARS.neutral}
+            </span>
 
             {/* Name */}
             <span className="participant-name" title={p.name}>
@@ -44,7 +43,7 @@ export const ParticipantList = memo(function ParticipantList({
             </span>
 
             {/* Host badge */}
-{p.isHost && (
+            {p.isHost && (
               <span className="badge badge-accent" title="Room Host">
                 <Crown size={12} /> Host
               </span>
@@ -90,18 +89,6 @@ export const ParticipantList = memo(function ParticipantList({
     </div>
   );
 });
-
-/** Return the appropriate DiceBear collection based on gender */
-function getAvatarCollection(gender) {
-  switch (gender) {
-    case 'male':
-      return 'adventurer';
-    case 'female':
-      return 'lorelei';
-    default:
-      return 'bottts'; // fun robots for other/neutral
-  }
-}
 
 /** Generate a deterministic harmonious color from a name string */
 function avatarColor(name) {

@@ -7,7 +7,7 @@ import { Room, RoomEvent, Track } from 'livekit-client';
 import { socketIdOf, withTrack, withoutTrack, withoutPeer } from '../utils/sfuTracks';
 import { requestSfuToken } from '../utils/sfuToken';
 
-export function useMeetLiveKit({ meetId, socket, localStream, enabled }) {
+export function useMeetLiveKit({ meetId, socket, sessionId, localStream, enabled }) {
   const [connected, setConnected] = useState(false);
   const [failed, setFailed] = useState(false);
   const [tracks, setTracks] = useState({}); // socketId -> MediaStreamTrack[]
@@ -16,9 +16,10 @@ export function useMeetLiveKit({ meetId, socket, localStream, enabled }) {
   localStreamRef.current = localStream;
 
   useEffect(() => {
-    if (!enabled || !meetId || !socket) return undefined;
+    if (!enabled || !meetId || !socket || !sessionId) return undefined;
+    setFailed(false);
     let alive = true;
-    const room = new Room({ adaptiveStream: true, dynacast: true });
+    const room = new Room({ dynacast: true }); // no adaptiveStream: it pauses tracks we play without track.attach()
     roomRef.current = room;
 
     room.on(RoomEvent.TrackSubscribed, (track, _pub, p) => {
@@ -55,14 +56,15 @@ export function useMeetLiveKit({ meetId, socket, localStream, enabled }) {
       setConnected(false);
       setTracks({});
     };
-  }, [enabled, meetId, socket]);
+  }, [enabled, meetId, socket, sessionId]); // sessionId: a re-joined socket has a new id, and so needs a new token
 
   // Camera/mic that arrive after connect (permission prompt finishing late) must still be published.
   useEffect(() => {
     const room = roomRef.current;
     if (!connected || !room || !localStream) return;
-    const have = new Set([...room.localParticipant.trackPublications.values()].map((p) => p.track?.mediaStreamTrack));
-    for (const t of localStream.getTracks()) if (!have.has(t)) room.localParticipant.publishTrack(t).catch(() => {});
+    // By kind, not by track: a swapped track goes through replaceTrack on the existing publication
+    const have = new Set([...room.localParticipant.trackPublications.values()].map((p) => p.track?.kind));
+    for (const t of localStream.getTracks()) if (!have.has(t.kind)) room.localParticipant.publishTrack(t).catch(() => {});
   }, [connected, localStream]);
 
   const replaceTrack = useCallback(async (newTrack, kind) => {

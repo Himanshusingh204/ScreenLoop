@@ -1,20 +1,21 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useMediaDevices } from '../hooks/useMediaDevices';
 import { useMeetRTC } from '../hooks/useMeetRTC';
 import { useMeetLiveKit } from '../hooks/useMeetLiveKit';
 import { pendingOffers } from '../utils/meshFallback';
+import { setTurnServers } from '../utils';
 import { useActiveSpeaker } from '../hooks/useActiveSpeaker';
 import { useSignalingSocket } from '../hooks/useSignalingSocket';
+import { useWakeLock } from '../hooks/useWakeLock';
 import MeetLobby from '../components/meet/MeetLobby';
 import MeetGrid from '../components/meet/MeetGrid';
 import MeetControlBar from '../components/meet/MeetControlBar';
 import MeetChatDrawer from '../components/meet/MeetChatDrawer';
 import MeetPeopleDrawer from '../components/meet/MeetPeopleDrawer';
 import MeetReactions from '../components/meet/MeetReactions';
+import { ReactionOverlay } from '../components/ReactionOverlay';
 import MeetDeviceModal from '../components/meet/MeetDeviceModal';
-import '../styles/meet.css';
-import '../styles/room-redesign.css';
 
 // Single canonical signaling URL (must match Room.jsx). VITE_SIGNALING_URL kept
 // as deprecated fallback so existing deploys don't break during migration.
@@ -31,8 +32,8 @@ export default function MeetRoom() {
   const { meetId } = useParams();
   const navigate = useNavigate();
   const [inLobby, setInLobby] = useState(true);
+  const [sessionId, setSessionId] = useState(null); // socket id the server has accepted into the meeting
   const [name, setName] = useState(() => localStorage.getItem('sl-name') || '');
-  const [gender, setGender] = useState('neutral');
   const [participants, setParticipants] = useState([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
@@ -42,25 +43,39 @@ export default function MeetRoom() {
   const [showInfo, setShowInfo] = useState(false);
   const [deviceModalOpen, setDeviceModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [joinError, setJoinError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [unread, setUnread] = useState(0);
+  const [shareTrack, setShareTrack] = useState(null);
+  useWakeLock(!inLobby);
 
   // Shared signaling connection (Phase 2: useSignalingSocket — socket persists
   // across lobby → call transition so the local stream isn't torn down).
-  const { socket, socketRef } = useSignalingSocket(SOCKET_URL, { room: meetId });
+  const { socket, socketRef, connected } = useSignalingSocket(SOCKET_URL, { room: meetId });
 
   const {
     localStream, devices, micOn, cameraOn,
     selectedCamera, setSelectedCamera,
     selectedMic, setSelectedMic,
-    startStream, toggleMic, toggleCamera, stopStream,
+    startStream, switchDevice, toggleMic, toggleCamera, stopStream,
   } = useMediaDevices();
 
+  // What we send: the shared screen takes the camera's place, so people who join mid-share get it too
+  const outStream = useMemo(
+    () => (localStream && shareTrack ? new MediaStream([shareTrack, ...localStream.getAudioTracks()]) : localStream),
+    [localStream, shareTrack]
+  );
+
   // SFU mode (VITE_MEET_SFU=true): one upload per user via LiveKit; falls back to the P2P mesh if it can't connect.
-  const sfu = useMeetLiveKit({ meetId, socket, localStream, enabled: SFU_ENABLED && !inLobby });
-  const mesh = useMeetRTC(socketRef, localStream);
+  const sfu = useMeetLiveKit({ meetId, socket, sessionId, localStream: outStream, enabled: SFU_ENABLED && !inLobby });
+  const mesh = useMeetRTC(socketRef, outStream);
   const sfuActive = SFU_ENABLED && !sfu.failed;
   const noop = () => {};
   // Union: SFU tiles while connected, mesh tiles for peers reached through the fallback. Their key sets never overlap.
-  const remoteStreams = { ...mesh.remoteStreams, ...(sfuActive ? sfu.remoteStreams : {}) };
+  const remoteStreams = useMemo(
+    () => ({ ...mesh.remoteStreams, ...(sfuActive ? sfu.remoteStreams : {}) }),
+    [mesh.remoteStreams, sfu.remoteStreams, sfuActive]
+  );
   // In SFU mode the fallback effect below owns offers. Signals are ALWAYS accepted: a peer that already fell back may
   // offer to us before we noticed our own SFU failure, and dropping that offer would leave the pair disconnected.
   const sendOffer = SFU_ENABLED ? noop : mesh.sendOffer;
@@ -73,7 +88,7 @@ export default function MeetRoom() {
   };
   const cleanupRTC = mesh.cleanup;
 
-  const { activeSpeaker } = useActiveSpeaker(remoteStreams, participants);
+  const { activeSpeaker } = useActiveSpeaker(remoteStreams);
 
   // Stable callback refs so the socket effect doesn't reconnect on every render.
   const sendOfferRef = useRef(sendOffer);
@@ -86,6 +101,11 @@ export default function MeetRoom() {
   removePeerRef.current = removePeer;
   cleanupRef.current = cleanupRTC;
   stopStreamRef.current = stopStream;
+  const chatOpenRef = useRef(chatOpen);
+  chatOpenRef.current = chatOpen;
+  // Our live state, replayed when we re-join after a dropped connection
+  const myStateRef = useRef({});
+  myStateRef.current = { micOn, cameraOn, handRaised, isSharing: !!shareTrack };
 
   // Socket subscriptions (join/rejoin, signaling relay, presence).
   // Listeners re-subscribe when join params change; the underlying socket
@@ -96,16 +116,21 @@ export default function MeetRoom() {
 
     const handleConnect = () => {
       if (!inLobby && name) {
-        s.emit('meet:join', { meetId, name, gender, micOn, cameraOn });
+        s.emit('meet:join', { meetId, name, ...myStateRef.current });
       }
     };
 
     s.on('connect', handleConnect);
 
-    const handleJoined = ({ participants: p }) => {
+    const handleJoined = ({ participants: p, iceServers }) => {
+      setTurnServers(iceServers);
+      setSessionId(s.id);
       // Exclude self from remote participants so local tile isn't duplicated
       const remoteOnly = (p || []).filter((participant) => participant.socketId !== s.id);
       setParticipants(remoteOnly);
+      cleanupRef.current(); // after a reconnect everyone knows us by a new id: old connections are dead
+      offeredRef.current.clear();
+      s.emit('meet:state-change', myStateRef.current);
       // Initiate offers to all existing remote participants
       remoteOnly.forEach((participant) => {
         sendOfferRef.current(participant.socketId);
@@ -132,21 +157,15 @@ export default function MeetRoom() {
     };
     s.on('meet:state-change', handleStateChange);
 
-    const handleReaction = ({ name: reactName, emoji }) => {
-      setChatMessages((prev) => [
-        ...prev,
-        {
-          id: `reaction_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          system: true,
-          text: `${reactName || 'Someone'} reacted ${emoji}`,
-          timestamp: Date.now(),
-        },
-      ]);
+    const handleError = ({ message }) => {
+      setJoinError(message);
+      setInLobby(true);
     };
-    s.on('meet:reaction', handleReaction);
+    s.on('room:error', handleError);
 
     const handleChat = (msg) => {
       setChatMessages((prev) => [...prev, msg]);
+      if (!chatOpenRef.current) setUnread((n) => n + 1);
     };
     s.on('meet:chat', handleChat);
 
@@ -167,12 +186,12 @@ export default function MeetRoom() {
       s.off('meet:user-joined', handleUserJoined);
       s.off('meet:signal', handleSignal);
       s.off('meet:state-change', handleStateChange);
-      s.off('meet:reaction', handleReaction);
+      s.off('room:error', handleError);
       s.off('meet:chat', handleChat);
       s.off('meet:user-left', handleUserLeft);
       s.off('meet:closed', handleClosed);
     };
-  }, [socket, meetId, inLobby, name, gender, micOn, cameraOn, navigate]);
+  }, [socket, meetId, inLobby, name, navigate]);
 
   // SFU unreachable: reach every peer over the mesh. The lower socket id offers (no glare), including peers who arrive
   // later. Limitation: a peer whose SFU connected cannot see a peer who fell back (mixed modes don't interoperate).
@@ -193,69 +212,101 @@ export default function MeetRoom() {
     };
   }, []);
 
-  const handleJoin = async (joinName, joinGender, joinMic, joinCam) => {
+  useEffect(() => {
+    if (chatOpen) setUnread(0);
+  }, [chatOpen]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(''), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const handleJoin = async (joinName) => {
+    setJoinError('');
     setName(joinName);
-    setGender(joinGender);
     try {
       localStorage.setItem('sl-name', joinName);
     } catch {
       /* ignore */
     }
-
-    try {
-      if (!localStream) {
-        await startStream(selectedCamera || undefined, selectedMic || undefined);
-      }
-    } catch (err) {
-      console.warn('[MeetRoom] Media device start error, joining call:', err);
-    }
-
+    if (!localStream) await startStream(selectedCamera || undefined, selectedMic || undefined);
     setInLobby(false);
-
-    socketRef.current?.emit('meet:join', {
-      meetId,
-      name: joinName,
-      gender: joinGender,
-      micOn: joinMic,
-      cameraOn: joinCam,
-    });
   };
+
+  // Join once the call screen is up and the media state is settled
+  useEffect(() => {
+    if (!inLobby && socket?.connected) socket.emit('meet:join', { meetId, name, ...myStateRef.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inLobby]);
+
+  const sendState = (patch) => socketRef.current?.emit('meet:state-change', patch);
 
   const handleToggleHand = () => {
-    const next = !handRaised;
-    setHandRaised(next);
-    socketRef.current?.emit('meet:state-change', { handRaised: next });
+    setHandRaised(!handRaised);
+    sendState({ handRaised: !handRaised });
   };
 
-  const handleToggleMic = () => {
-    const next = toggleMic();
-    socketRef.current?.emit('meet:state-change', { micOn: next });
+  const handleToggleMic = async () => {
+    const { on, track } = await toggleMic();
+    if (track) replaceTrack(track, 'audio');
+    if (!on && !micOn) setNotice('No access to a microphone. Allow it in your browser’s site settings.');
+    sendState({ micOn: on });
   };
 
-  const handleToggleCamera = () => {
-    const next = toggleCamera();
-    socketRef.current?.emit('meet:state-change', { cameraOn: next });
+  const handleToggleCamera = async () => {
+    const { on, track } = await toggleCamera();
+    if (track && !shareTrack) replaceTrack(track, 'video');
+    if (!on && !cameraOn) setNotice('No access to a camera. Allow it in your browser’s site settings.');
+    sendState({ cameraOn: on });
+  };
+
+  const handleSwitchDevice = async (kind, deviceId) => {
+    const track = await switchDevice(kind, deviceId);
+    if (!track) {
+      setNotice('That device could not be opened. It may be in use by another app.');
+      return;
+    }
+    (kind === 'video' ? setSelectedCamera : setSelectedMic)(deviceId);
+    if (kind === 'audio' || !shareTrack) replaceTrack(track, kind);
+  };
+
+  // Kept in a ref: the browser's own "Stop sharing" bar fires long after this render
+  const stopShareRef = useRef(null);
+  stopShareRef.current = () => {
+    if (!shareTrack) return;
+    shareTrack.onended = null;
+    shareTrack.stop();
+    setShareTrack(null);
+    replaceTrack(localStream?.getVideoTracks()[0] ?? null, 'video');
+    sendState({ isSharing: false });
   };
 
   const handleShareScreen = async () => {
+    if (shareTrack) {
+      stopShareRef.current();
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setNotice('This browser cannot share a screen. Try from a computer.');
+      return;
+    }
     try {
-      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      const screenTrack = screenStream.getVideoTracks()[0];
-      replaceTrack(screenTrack, 'video');
-      socketRef.current?.emit('meet:state-change', { isSharing: true });
-
-      screenTrack.onended = () => {
-        const camTrack = localStream?.getVideoTracks()[0];
-        if (camTrack) replaceTrack(camTrack, 'video');
-        socketRef.current?.emit('meet:state-change', { isSharing: false });
-      };
+      const screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const track = screen.getVideoTracks()[0];
+      track.onended = () => stopShareRef.current();
+      setShareTrack(track);
+      replaceTrack(track, 'video');
+      sendState({ isSharing: true });
     } catch (err) {
-      console.error('[MeetRoom] share screen error:', err);
+      if (err.name !== 'NotAllowedError') setNotice(`Could not share the screen: ${err.message}`);
     }
   };
 
   const handleSendChat = (text) => {
-    socketRef.current?.emit('meet:chat', { text });
+    if (!connected || sessionId !== socket?.id) return false; // still re-joining: the server would drop it
+    socket.emit('meet:chat', { text });
+    return true;
   };
 
   const handleReaction = (emoji) => {
@@ -265,17 +316,30 @@ export default function MeetRoom() {
 
   const handleLeave = () => {
     socketRef.current?.emit('meet:leave');
+    shareTrack?.stop();
     stopStream();
     cleanupRTC();
     navigate('/meet');
   };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setNotice(`Copy this link: ${window.location.href}`);
+    }
+  };
+
+  const cameraId = localStream?.getVideoTracks()[0]?.getSettings().deviceId;
+  const micId = localStream?.getAudioTracks()[0]?.getSettings().deviceId;
 
   if (inLobby) {
     return (
       <MeetLobby
         meetId={meetId}
         name={name}
-        gender={gender}
         devices={devices}
         localStream={localStream}
         micOn={micOn}
@@ -288,6 +352,8 @@ export default function MeetRoom() {
         onToggleCamera={toggleCamera}
         onStartStream={startStream}
         onJoin={handleJoin}
+        connected={connected}
+        joinError={joinError}
       />
     );
   }
@@ -296,18 +362,26 @@ export default function MeetRoom() {
     <div className="meet-room">
       <div className="meet-grid-container">
         <MeetGrid
-          localStream={localStream}
+          self={{ stream: outStream, name, micOn, cameraOn, isSharing: !!shareTrack, handRaised }}
           remoteStreams={remoteStreams}
           participants={participants}
           activeSpeaker={activeSpeaker}
-          localName={name}
         />
+        {participants.length === 0 && (
+          <div className="meet-alone" role="status">
+            <span>You’re the only one here.</span>
+            <button type="button" className="btn btn-primary btn-sm" onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</button>
+          </div>
+        )}
       </div>
+      <ReactionOverlay socket={socket} event="meet:reaction" />
+      {(notice || !connected) && <div className="meet-notice" role="alert">{connected ? notice : 'Connection lost. Reconnecting…'}</div>}
 
       <MeetControlBar
         micOn={micOn}
         cameraOn={cameraOn}
         handRaised={handRaised}
+        isSharing={!!shareTrack}
         onToggleMic={handleToggleMic}
         onToggleCamera={handleToggleCamera}
         onToggleHand={handleToggleHand}
@@ -316,10 +390,12 @@ export default function MeetRoom() {
         onToggleChat={() => setChatOpen(!chatOpen)}
         onTogglePeople={() => setPeopleOpen(!peopleOpen)}
         onToggleInfo={() => setShowInfo(!showInfo)}
+        onCopyLink={copyLink}
+        copied={copied}
         onToggleSettings={() => setDeviceModalOpen(!deviceModalOpen)}
         onLeave={handleLeave}
         meetId={meetId}
-        chatCount={chatMessages.length}
+        unread={unread}
         participantCount={participants.length + 1}
       />
 
@@ -329,7 +405,7 @@ export default function MeetRoom() {
 
       {peopleOpen && (
         <MeetPeopleDrawer
-          participants={[{ socketId: socketRef.current?.id, name, gender, micOn, cameraOn, isSelf: true }, ...participants]}
+          participants={[{ socketId: socketRef.current?.id, name, micOn, cameraOn, handRaised, isSharing: !!shareTrack, isSelf: true }, ...participants]}
           onClose={() => setPeopleOpen(false)}
         />
       )}
@@ -346,36 +422,12 @@ export default function MeetRoom() {
         <div className="meet-info-overlay" onClick={() => setShowInfo(false)}>
           <div className="meet-info-card" onClick={e => e.stopPropagation()}>
             <h2>Meeting Info</h2>
-            <p>Share this code to invite others:</p>
-            <div
-              className="meet-link"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(window.location.href);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                } catch {
-                  try {
-                    const input = document.createElement('input');
-                    input.value = window.location.href;
-                    document.body.appendChild(input);
-                    input.select();
-                    document.execCommand('copy');
-                    document.body.removeChild(input);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 2000);
-                  } catch (e) {
-                    console.error('Clipboard copy failed:', e);
-                  }
-                }
-              }}
-              style={{ cursor: 'pointer' }}
-              title="Click to copy room link"
-            >
-              {copied ? '✓ Link copied!' : meetId}
-            </div>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Click to copy link
+            <p>Share this link to invite others:</p>
+            <button type="button" className="meet-link" onClick={copyLink}>
+              {copied ? '✓ Link copied!' : `${window.location.host}/meet/${meetId}`}
+            </button>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              Audio and video are encrypted in transit. Meet chat passes through the server and is not end-to-end encrypted.
             </p>
             <button className="btn btn-secondary" style={{ marginTop: 'var(--space-4)' }} onClick={() => setShowInfo(false)}>
               Close
@@ -387,10 +439,10 @@ export default function MeetRoom() {
       {deviceModalOpen && (
         <MeetDeviceModal
           devices={devices}
-          selectedCamera={selectedCamera}
-          selectedMic={selectedMic}
-          onSelectCamera={setSelectedCamera}
-          onSelectMic={setSelectedMic}
+          currentCamera={cameraId}
+          currentMic={micId}
+          onSwitch={handleSwitchDevice}
+          error={notice}
           onClose={() => setDeviceModalOpen(false)}
         />
       )}

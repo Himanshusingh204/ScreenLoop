@@ -53,6 +53,8 @@ export function useScreenRecording(stream) {
         clearInterval(timer.current);
         timer.current = null;
       }
+      setIsRecording(false);
+      setRecordingTime(0);
       const blob = new Blob(chunks.current, { type: 'video/webm' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

@@ -190,25 +190,6 @@
   max-width: 1400px;
 }
 
-.meet-grid.grid-1 { grid-template-columns: 1fr; }
-.meet-grid.grid-2 { grid-template-columns: 1fr 1fr; }
-.meet-grid.grid-3,
-.meet-grid.grid-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.meet-grid.grid-5,
-.meet-grid.grid-6 { grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.meet-grid.grid-7,
-.meet-grid.grid-8 { grid-template-columns: 1fr 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; }
-
-@media (max-width: 768px) {
-  .meet-grid.grid-2 { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-  .meet-grid.grid-3,
-  .meet-grid.grid-4 { grid-template-columns: 1fr 1fr; }
-  .meet-grid.grid-5,
-  .meet-grid.grid-6,
-  .meet-grid.grid-7,
-  .meet-grid.grid-8 { grid-template-columns: 1fr 1fr; }
-}
-
 /* ─── Video Tile ─────────────────────────────────────────────────────────── */
 .meet-tile {
   position: relative;

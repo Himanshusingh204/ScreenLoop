@@ -17,6 +17,9 @@ import { ShareNetwork, Users } from './icons';
  * @param {Function} props.onToggleSidebar
  * @param {Function} props.onOpenShare
  * @param {boolean} props.isHost
+ * @param {number} props.unread - chat messages that arrived while the sidebar was closed
+ * @param {boolean} props.streaming
+ * @param {Function} props.onLeave - awaited before navigating away
  */
 export function TopBar({
   roomId,
@@ -27,14 +30,18 @@ export function TopBar({
   onToggleSidebar,
   onOpenShare,
   isHost,
+  unread = 0,
+  streaming = false,
+  onLeave,
 }) {
   const navigate = useNavigate();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const getQualityBadge = () => {
     if (!connected) return { label: 'Offline', color: 'var(--danger)' };
+    if (!streaming) return { label: 'Connected', color: 'var(--success)' };
     switch (streamQuality) {
-      case 'good': return { label: 'HD Direct', color: 'var(--success)' };
+      case 'good': return { label: 'Good link', color: 'var(--success)' };
       case 'fair': return { label: 'Fair Link', color: 'var(--warning)' };
       case 'poor': return { label: 'Unstable', color: 'var(--danger)' };
       default: return { label: 'Connected', color: 'var(--success)' };
@@ -43,8 +50,9 @@ export function TopBar({
 
   const badge = getQualityBadge();
 
-  const handleLeave = () => {
+  const handleLeave = async () => {
     setConfirmOpen(false);
+    await onLeave?.();
     navigate('/');
   };
 
@@ -103,11 +111,12 @@ export function TopBar({
           className={`btn btn-ghost btn-sm ${sidebarOpen ? 'active' : ''}`}
           onClick={onToggleSidebar}
           title="Toggle chat & participants sidebar"
-          aria-label={`Toggle sidebar, ${participantCount} active participants`}
+          aria-label={`Chat and people, ${participantCount} here${unread ? `, ${unread} unread` : ''}`}
           aria-expanded={sidebarOpen}
         >
           <Users size={18} />
           <span style={{ fontWeight: 700 }}>{participantCount}</span>
+          {unread > 0 && <span className="chat-unread-badge">{unread}</span>}
         </button>
 
         {/* Leave Room */}

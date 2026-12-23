@@ -80,6 +80,7 @@ function createRoom(roomId, hostSocketId, hostName, pin = null, gender = DEFAULT
     hostId: hostSocketId,
     pin: hashPin(pin),
     hasPin: !!pin,
+    hostToken: crypto.randomUUID(), // secret held by the creator's tab; proves a returning host
     participants: new Map(),
     createdAt: Date.now(),
     lastActivityAt: Date.now(),

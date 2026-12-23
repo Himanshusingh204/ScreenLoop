@@ -10,5 +10,7 @@ services:
     envVars:
       - key: PORT
         value: 10000
+      - key: TRUST_PROXY # Render's proxy sets X-Forwarded-For; without this all users share one rate limit
+        value: "true"
       - key: ALLOWED_ORIGIN
         value: https://screen-loop.vercel.app

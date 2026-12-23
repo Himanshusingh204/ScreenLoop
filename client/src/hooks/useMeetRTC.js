@@ -14,7 +14,7 @@ export function useMeetRTC(socketRef, localStream) {
   const [remoteStreams, setRemoteStreams] = useState({});
   const pendingIceRef = useRef({}); // fromId -> RTCIceCandidateInit[]
   const localStreamRef = useRef(localStream);
-  const iceConfigRef = useRef(null);
+  const sendOfferRef = useRef(null);
 
   useEffect(() => {
     localStreamRef.current = localStream;
@@ -26,14 +26,6 @@ export function useMeetRTC(socketRef, localStream) {
       try { pc.close(); } catch { /* ignore */ }
     });
   }, []);
-
-  if (!iceConfigRef.current) {
-    try {
-      iceConfigRef.current = getIceServers();
-    } catch {
-      iceConfigRef.current = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-    }
-  }
 
   const getSocket = useCallback(() => {
     if (!socketRef) return null;
@@ -62,7 +54,7 @@ export function useMeetRTC(socketRef, localStream) {
       try { existing.close(); } catch { /* ignore */ }
     }
 
-    const pc = new RTCPeerConnection(iceConfigRef.current);
+    const pc = new RTCPeerConnection(getIceServers());
     // keep candidates parked before the SDP arrived
     pendingIceRef.current[targetId] ||= [];
 
@@ -93,7 +85,12 @@ export function useMeetRTC(socketRef, localStream) {
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') {
-        try { pc.restartIce(); } catch { /* ignore */ }
+        // One side re-offers (lower id, no glare); the other answers on the same connection
+        const me = getSocket()?.id;
+        if (me && me < targetId && peersRef.current[targetId] === pc) {
+          pc.restartIce();
+          sendOfferRef.current?.(targetId);
+        }
       }
     };
 
@@ -120,6 +117,8 @@ export function useMeetRTC(socketRef, localStream) {
       console.error('[meet] sendOffer error:', err);
     }
   }, [createPeer, getSocket]);
+
+  sendOfferRef.current = sendOffer;
 
   const handleSignal = useCallback(async ({ from, signalData }) => {
     if (!from || !signalData) return;

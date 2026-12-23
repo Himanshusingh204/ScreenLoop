@@ -25,9 +25,7 @@ export default function MeetPeopleDrawer({ participants, onClose }) {
                   {p.isSelf && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}> (You)</span>}
                 </div>
                 <div className="meet-person-status">
-                  {!p.micOn && '🔇 Mic off'}
-                  {!p.cameraOn && ' • 📷 Cam off'}
-                  {p.isSharing && ' • 🖥 Sharing'}
+                  {[!p.micOn && '🔇 Mic off', !p.cameraOn && '📷 Camera off', p.isSharing && '🖥 Sharing'].filter(Boolean).join(' • ')}
                 </div>
               </div>
               {p.handRaised && (

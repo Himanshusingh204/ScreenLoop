@@ -57,7 +57,7 @@ const FEATURES = [
     badge: 'Avatars',
     title: 'No-Account Avatars',
     desc: 'Pick a style (male, female, or neutral) when you join and you get a generated avatar — no signup, no profile picture upload, no data stored about you.',
-    specs: ['Generated client-side via DiceBear', 'No profile data stored', 'Three style options'],
+    specs: ['Drawn in your browser', 'No profile data stored', 'Three style options'],
   },
   {
     category: 'interactive',

@@ -7,17 +7,13 @@ import { useState, useEffect, useRef } from 'react';
  * @param {React.MutableRefObject<object>} params.peersRef - Map of targetId -> RTCPeerConnection
  * @param {boolean} params.isHost
  * @param {boolean} params.isSharing
+ * @param {() => Promise<RTCStatsReport|undefined>} [params.getSfuReport] - used while the SFU carries the stream
  * @param {boolean} params.enabled
  */
-export function useWebRTCStats({ peersRef, isHost, isSharing, enabled = true }) {
-  const [stats, setStats] = useState({
-    fps: 0,
-    bitrateKbps: 0,
-    resolution: '--',
-    rttMs: 0,
-    packetLoss: 0,
-    quality: 'good', // 'good' | 'fair' | 'poor'
-  });
+const IDLE = { fps: 0, bitrateKbps: 0, resolution: '--', rttMs: 0, packetLoss: 0, quality: 'good' };
+
+export function useWebRTCStats({ peersRef, isHost, isSharing, getSfuReport = null, enabled = true }) {
+  const [stats, setStats] = useState(IDLE);
 
   const prevStatsRef = useRef({
     timestamp: 0,
@@ -28,21 +24,15 @@ export function useWebRTCStats({ peersRef, isHost, isSharing, enabled = true }) 
     if (!enabled) return;
 
     const interval = setInterval(async () => {
-      if (!peersRef?.current) return;
-      const peerList = Object.values(peersRef.current);
-      if (peerList.length === 0) {
-        setStats((prev) => ({ ...prev, bitrateKbps: 0, fps: 0, resolution: '--' }));
-        return;
-      }
-
-      // Pick the primary active peer
-      const peer = peerList[0];
-      if (!peer || peer.connectionState !== 'connected') {
+      const peer = Object.values(peersRef?.current || {}).find((p) => p.connectionState === 'connected');
+      if (!isSharing || (!getSfuReport && !peer)) {
+        setStats(IDLE);
         return;
       }
 
       try {
-        const statsReport = await peer.getStats();
+        const statsReport = await (getSfuReport ? getSfuReport() : peer.getStats());
+        if (!statsReport) return;
         let currentBytes = 0;
         let currentFps = 0;
         let width = 0;
@@ -56,6 +46,8 @@ export function useWebRTCStats({ peersRef, isHost, isSharing, enabled = true }) 
           if (isHost && report.type === 'outbound-rtp' && report.kind === 'video') {
             currentBytes += report.bytesSent || 0;
             currentFps = report.framesPerSecond || currentFps;
+            width = report.frameWidth || width;
+            height = report.frameHeight || height;
             now = report.timestamp;
           } else if (!isHost && report.type === 'inbound-rtp' && report.kind === 'video') {
             currentBytes += report.bytesReceived || 0;
@@ -96,9 +88,9 @@ export function useWebRTCStats({ peersRef, isHost, isSharing, enabled = true }) 
         }
 
         setStats({
-          fps: Math.round(currentFps) || (isSharing ? 30 : 0),
+          fps: Math.round(currentFps),
           bitrateKbps,
-          resolution: width && height ? `${width}×${height}` : isSharing ? 'HD' : '--',
+          resolution: width && height ? `${width}×${height}` : '--',
           rttMs: rtt,
           packetLoss: parseFloat(lossPct),
           quality,
@@ -109,7 +101,7 @@ export function useWebRTCStats({ peersRef, isHost, isSharing, enabled = true }) 
     }, 1500);
 
     return () => clearInterval(interval);
-  }, [peersRef, isHost, isSharing, enabled]);
+  }, [peersRef, isHost, isSharing, getSfuReport, enabled]);
 
   return stats;
 }
