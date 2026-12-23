@@ -52,7 +52,7 @@ Captions run on the viewer's device, so no audio is sent to a caption service. P
 Signaling (who is in the room, chat, controls) and media (picture and sound) travel separately. The signaling server never carries media.
 
 ```mermaid
-flowchart LR
+flowchart TB
   H[Host browser] <-->|WebSocket: join, chat, controls| S[Signaling server<br/>Node.js + Socket.IO]
   V[Viewer browsers] <-->|WebSocket| S
   H ==>|WebRTC: one upload| L[LiveKit media server]
