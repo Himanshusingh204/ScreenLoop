@@ -91,7 +91,6 @@
 /* Cinematic home hero */
 .home-hero { padding-top: 24px; }
 .hero-intro { position: relative; isolation: isolate; overflow: hidden; min-height: 600px; padding: 72px clamp(28px, 5vw, 68px); border-radius: 24px; background: #17151e; }
-.hero-intro::before { content: ''; position: absolute; inset: 0; z-index: -2; background: url('/movie-night-hero.png') center 54% / cover no-repeat; }
 .hero-intro::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(12,11,19,.92) 0%, rgba(15,13,23,.78) 44%, rgba(15,13,23,.38) 100%), linear-gradient(0deg, rgba(12,11,19,.48), transparent 55%); }
 .hero-content { gap: 22px; }
 .hero-pill { color: #d0c5ff; }
@@ -107,7 +106,6 @@
 @media (max-width: 800px) {
  .home-hero { padding-top: 14px; }
  .hero-intro { min-height: 0; padding: 48px 28px 28px; gap: 36px; border-radius: 18px; }
- .hero-intro::before { background-position: 58% center; }
  .hero-intro::after { background: linear-gradient(180deg, rgba(12,11,19,.76), rgba(12,11,19,.78)); }
  .hero-title { font-size: clamp(3rem, 9vw, 4.5rem); }
  .recent-rooms { margin: 24px 0 0; }
@@ -119,7 +117,6 @@
 [data-theme="light"] .home-layout { background: radial-gradient(ellipse 70% 34% at 90% 3%, rgba(151,128,211,.18), transparent 70%), #f7f6fa; }
 .home-hero { max-width: 1320px; padding-inline: 32px; }
 .hero-intro { min-height: 610px; gap: clamp(36px, 6vw, 90px); border: 1px solid rgba(255,255,255,.12); border-radius: 28px; }
-.hero-intro::before { background-position: center 55%; }
 .hero-intro::after { background: linear-gradient(90deg, rgba(19,14,30,.91) 0%, rgba(26,20,42,.77) 46%, rgba(32,20,46,.40) 100%), radial-gradient(ellipse at 80% 15%, rgba(144,99,199,.34), transparent 55%), linear-gradient(0deg, rgba(19,14,30,.45), transparent 60%); }
 .hero-content { max-width: 610px; }
 .hero-pill { display: inline-flex; gap: 9px; padding: 8px 12px; border: 1px solid rgba(224,211,255,.2); border-radius: 8px; background: rgba(206,184,255,.1); color: #e6dbff; letter-spacing: .08em; }
@@ -166,7 +163,7 @@
 [data-theme="light"] .home-layout { background: radial-gradient(ellipse 60% 30% at 50% 0%, rgba(131,109,220,.13), transparent 75%), #f8f7fc; }
 .home-hero { max-width: 1160px; padding: 0 32px 88px; }
 .hero-intro { display: flex; flex-direction: column; align-items: center; min-height: 0; gap: 38px; padding: 78px 0 60px; overflow: visible; border: 0; border-radius: 0; background: transparent; }
-.hero-intro::before, .hero-intro::after { display: none; }
+.hero-intro::after { display: none; }
 .hero-content { max-width: 800px; align-items: center; text-align: center; gap: 20px; }
 .hero-pill { color: var(--text-secondary); background: var(--bg-surface); border-color: var(--border-strong); border-radius: 999px; padding: 7px 14px; font-size: 11px; letter-spacing: .04em; text-transform: none; }
 .hero-pill .pill-dot { background: var(--accent); }

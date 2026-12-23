@@ -5,16 +5,24 @@
 **Non-functional:** ephemeral state OK (a room may end if its node dies); join in < 3 s p95; no media or chat plaintext on any server we operate when the link carries the key; degrade gracefully (SFU down → P2P mesh).
 
 ## Architecture
-```
-Browser ──HTTPS──▶ CDN (static client, immutable hashed assets)
-Browser ──WSS────▶ LB (consistent hash on ?room=) ──▶ Signaling node 1..N ──▶ Redis (pub/sub only)
-Browser ──WebRTC─▶ LiveKit SFU cluster (media; E2EE ciphertext in watch rooms)
-Signaling ──admin API──▶ LiveKit (kick/remove)         Browser ──▶ Hugging Face CDN (caption model, once)
+```mermaid
+flowchart LR
+  B[Browsers] -->|HTTPS| C[CDN<br/>static website]
+  B <-->|WSS| LB[Load balancer<br/>hash on room id]
+  LB <--> N1[Signaling node 1]
+  LB <--> N2[Signaling node 2]
+  LB <--> N3[Signaling node N]
+  N1 <--> R[(Redis<br/>pub/sub only)]
+  N2 <--> R
+  N3 <--> R
+  B <==>|WebRTC| L[LiveKit cluster<br/>encrypted frames in watch rooms]
+  N1 -->|remove a participant| L
+  B -.->|caption model, once| H[Hugging Face CDN]
 ```
 - **Signaling is stateless across rooms but stateful within one:** a room lives in one node's memory. The LB hashes on `?room=` so all of a room's sockets reach the same node; Redis relays broadcasts so a stray socket on another node cannot split a room.
 - **Authorization is server-side and socket-bound:** LiveKit tokens are issued over the authenticated socket (membership + PIN already enforced), identity = socket id, publish only for the recorded host.
 - **Media never touches signaling.** Watch rooms: host uploads once to the SFU (simulcast/dynacast), E2EE frames. Meet: SFU when `VITE_MEET_SFU=true`, mesh fallback.
-- **AI runs at the edge (the viewer's device)**, so cost per user is zero and audio stays private.
+- **Captions run on the viewer's device**, so cost per user is zero and audio stays private.
 
 ## Networking
 | Path | Protocol / port | Notes |
@@ -23,6 +31,17 @@ Signaling ──admin API──▶ LiveKit (kick/remove)         Browser ──�
 | Media, normal | WebRTC over UDP to the SFU (7882) | Congestion control and simulcast pick the picture size per viewer |
 | Media, UDP blocked | WebRTC over TCP to the SFU (7881) | For networks that allow TCP but not UDP, put LiveKit's TURN/TLS on 443 |
 | Media, no SFU | Peer to peer: STUN first, then TURN | `TURN_URLS` + `TURN_SECRET`: HMAC credential per socket, valid 12 h, sent only after the PIN check |
+
+How a watch room picks its media path:
+
+```mermaid
+flowchart TD
+  A[Joined the room] --> B{LiveKit token and<br/>connection OK?}
+  B -->|yes| C[LiveKit over UDP 7882]
+  C -.->|UDP blocked| D[LiveKit over TCP 7881]
+  B -->|no| E[Peer to peer via STUN]
+  E -.->|no direct route| F[TURN relay, if configured]
+```
 
 - **Identity follows the connection.** The media identity is the socket id, so a client asks for a media token only after the server confirms the join, and asks again when a dropped connection returns with a new id. A watch-room host keeps the old media session, because replacing it would end the share.
 - **Leaving is acknowledged.** Socket.IO discards an event that is followed at once by a disconnect, so "Stop Room" waits for the server's reply (2 s at most).

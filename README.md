@@ -1,365 +1,191 @@
 <div align="center">
 
-  <br />
-  <img src="./client/public/logo.svg" alt="ScreenLoop Logo" width="88" height="88" />
-  <br />
+<img src="client/public/logo.svg" alt="" width="76" height="76" />
 
-  # ScreenLoop
+# Screenloop
 
-  **Zero-friction watch party & video meeting platform — LiveKit SFU streaming, P2P fallback, and end-to-end encrypted chat.**
+**Watch films together and hold video calls in the browser. No account, no install.**
 
-  <p align="center">
-    <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FHimanshusingh204%2FScreenLoop"><img src="https://vercel.com/button" alt="Deploy with Vercel" /></a>
-  </p>
+[Live site](https://screen-loop.vercel.app) · [Architecture](ARCHITECTURE.md) · [System design](docs/SYSTEM_DESIGN.md) · [Threat model](docs/THREAT_MODEL.md) · [Deployment](DEPLOYMENT.md)
 
-  <p align="center">
-    <a href="https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/ci.yml"><img src="https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/ci.yml/badge.svg" alt="CI Build Status" /></a>
-    <a href="https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/codeql.yml"><img src="https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/codeql.yml/badge.svg" alt="CodeQL Security Scan" /></a>
-    <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-6366F1.svg?style=flat-square" alt="License: MIT" /></a>
-    <a href="https://react.dev/"><img src="https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18" /></a>
-    <a href="https://vitejs.dev/"><img src="https://img.shields.io/badge/Vite-5.4-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 5" /></a>
-    <a href="https://webrtc.org/"><img src="https://img.shields.io/badge/WebRTC-LiveKit%20SFU-333333?style=flat-square&logo=webrtc&logoColor=white" alt="WebRTC + LiveKit SFU" /></a>
-    <a href="https://socket.io/"><img src="https://img.shields.io/badge/Socket.io-4.7-010101?style=flat-square&logo=socketdotio&logoColor=white" alt="Socket.io" /></a>
-  </p>
+[![CI](https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/ci.yml/badge.svg)](https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/codeql.yml/badge.svg)](https://github.com/Himanshusingh204/ScreenLoop/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-6366F1)](LICENSE)
+
+<img src="docs/images/watch-room.jpg" alt="A watch room: the shared film on the left, encrypted chat on the right, playback controls below" width="900" />
 
 </div>
 
----
+## What it does
 
-## Table of Contents
+- **Watch room:** the host shares a tab, window or screen with its sound. Everyone else opens a link and watches, on a phone or a computer.
+- **Video Meet:** a group call with camera, microphone, screen share, chat, reactions and raised hands.
 
-- [Overview](#overview)
-- [Why ScreenLoop?](#why-screenloop)
-- [Key Features](#key-features)
-- [Architecture & Data Flow](#architecture--data-flow)
-- [Getting Started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Local Development](#local-development)
-- [Deployment](#deployment)
-  - [Frontend Deployment (Vercel)](#frontend-deployment-vercel)
-  - [Backend Signaling Deployment (Render / Railway)](#backend-signaling-deployment-render--railway)
-  - [Environment Variables](#environment-variables)
-- [Keyboard Shortcuts](#keyboard-shortcuts)
-- [Testing & Quality Assurance](#testing--quality-assurance)
-- [Repository Structure](#repository-structure)
-- [Security & Privacy](#security--privacy)
-- [Contributing & Community](#contributing--community)
-- [License](#license)
+Rooms live in server memory and disappear when they end. There are no accounts and no database.
 
----
+## Screenshots
 
-## Overview
+| Home | Video Meet |
+|---|---|
+| <img src="docs/images/home.jpg" alt="Home page with the create-room form" width="440" /> | <img src="docs/images/meet.jpg" alt="A call with four people, one sharing a screen and one with a raised hand" width="440" /> |
 
-**ScreenLoop** is a modern, privacy-focused watch party and screen sharing platform designed for seamless group watching, remote collaboration, and live presentations.
+<details>
+<summary>On a phone</summary>
+<br />
+<img src="docs/images/watch-room-phone.jpg" alt="The watch room on a phone, with every control in one row" width="260" />
+</details>
 
-ScreenLoop has two modes:
+## Features
 
-- **Watch Party (`/room/:id`)** — the host shares a screen once and a **LiveKit SFU** fans the stream out to viewers (1 upload, many viewers). If LiveKit isn't configured or can't connect, it automatically falls back to a **WebRTC peer-to-peer mesh**. Audio uses a cinema preset (48 kHz stereo, no echo cancellation or noise suppression).
-- **Video Meet (`/meet/:id`)** — a multi-tile video call with lobby, device switching, screen share, reactions, hand raise and chat, over a WebRTC P2P mesh.
+| Area | Included |
+|---|---|
+| Picture and sound | 1080p, 720p and 480p presets, stereo film sound without speech filters, volume boost, audio-only mode, picture in picture |
+| Together | Shared pause and resume, chat with edit and delete, reactions, laser pointer, drawing on the screen |
+| Host tools | Room PIN, host-only controls, remove or block someone, hand over the room, end it for everyone, record to your own device |
+| Accessibility | Live captions with optional English translation, described-audio track, keyboard shortcuts, light and dark themes |
+| Recovery | Dropped connections re-join by themselves; a host who refreshes gets the room back |
 
-Chat messages are encrypted client-side with **AES-256-GCM** via the Web Crypto API.
+Captions run on the viewer's device, so no audio is sent to a caption service. Phones can watch but cannot share a screen, because mobile browsers do not allow it.
 
-- **No accounts or signups required**
-- **No software or extension downloads**
-- **The signaling server never handles media** (media goes through LiveKit or directly between peers)
-- **Chat decryption keys never leave the browser URL fragment**
-- **Captions and recap run on your device**; audio is never sent to a captioning service
-- **Media is encrypted in transit (DTLS-SRTP).** In watch rooms, when the link carries the key (`#...`), media frames are additionally end-to-end encrypted (LiveKit `ExternalE2EEKeyProvider`, key derived from the URL fragment), so the SFU forwards ciphertext; when the host removes someone it rotates the key per recipient (ECDH-wrapped). Video Meet and the P2P fallback are not frame-encrypted. **Status: unit-tested and verified against a real LiveKit server in Chrome (see `docs/VERIFICATION.md`).**
+## Architecture
 
----
+Signaling (who is in the room, chat, controls) and media (picture and sound) travel separately. The signaling server never carries media.
 
-## Why ScreenLoop?
-
-| Feature | Standard Meeting Tools (Zoom, Meet, Discord) | ScreenLoop |
-| :--- | :--- | :--- |
-| **Media Routing** | Centralized media servers (SFU/MCU) | **LiveKit SFU for watch parties, P2P mesh fallback and for Meet** |
-| **Movie Audio Quality** | Aggressive noise suppression downsamples stereo audio | **Lossless, uncompressed stereo pass-through** |
-| **Chat Encryption** | Server-side or readable by service host | **End-to-End Encrypted (AES-256-GCM in browser)** |
-| **Account Required** | Yes (email, OAuth, or phone verification) | **None (Zero registration, instant ephemeral rooms)** |
-| **Decryption Key Storage** | Server databases / Key management services | **URL Hash Fragment (Never transmitted over network)** |
-| **Installation** | Client downloads or browser extensions | **Pure Web Standards (Works out-of-the-box)** |
-
----
-
-## What's new in this release
-
-| Area | What shipped | Verified how |
-| :--- | :--- | :--- |
-| **On-device AI captions** | `CC` button: Whisper runs in a Web Worker (WebGPU, WASM fallback); optional English translation; downloadable recap. **No audio or transcript leaves the device.** | Real Chrome, via the E2EE SFU path: ready in 19 s, first caption 6.8 s, pooled WER 16.4 % over 4 synthetic clips on WebGPU and WASM ([AI_EVAL](docs/AI_EVAL.md)) |
-| **Media-frame E2EE** (watch rooms) | LiveKit `ExternalE2EEKeyProvider`, key from the URL `#fragment`; the host rotates the key on a kick (ECDH + HKDF bound to the room key) | Live: keyless viewer decodes 0 frames; rotation reaches remaining viewers; late joiner decodes |
-| **Meet on the SFU** (opt-in `VITE_MEET_SFU=true`) | One upload per user via LiveKit, automatic mesh fallback | Live: 3 tabs, and fallback with LiveKit stopped |
-| **Server-authorized media** | LiveKit tokens issued over the authenticated socket (`sfu:token`); identity = socket id; only the recorded host can publish; kicked users removed from the SFU | Live + unit |
-| **Scale-out** | Optional Redis adapter, room-affinity load balancing, `/healthz`, Prometheus `/metrics`, nginx + Kubernetes manifests, load test | Docker stack (3 nodes + Redis + LiveKit) run end-to-end; baseline 500 sockets, p95 372 ms on one process; `deploy/k8s/` not run |
-
-Details: [Threat model](docs/THREAT_MODEL.md) · [System design](docs/SYSTEM_DESIGN.md) · [Verification log](docs/VERIFICATION.md) · [Case study](docs/CASE_STUDY.md) · [Load test](loadtest/README.md) · [Live e2e suite](e2e/README.md).
-
----
-
-## Key Features
-
-### 🎬 High-Fidelity Streaming & Audio
-- **LiveKit SFU Streaming**: The host uploads one stream and the SFU replicates it to viewers, with automatic fallback to a direct WebRTC P2P mesh.
-- **Video Meet**: Multi-tile video calls with active speaker detection, device switching, screen share, reactions and hand raise.
-- **Cinema-Grade Audio**: Echo cancellation and speech filters disabled so music, cinematic soundtracks, and movie audio play exactly as mastered.
-- **Web Audio Volume Booster**: Built-in gain node amplification for movies with quiet dialogue.
-- **Dynamic Resolution Controls**: Adaptive quality presets (1080p, 720p, 480p) with connection fallback.
-
-### 🔒 Privacy & Cryptographic Security
-- **In-Browser AES-256-GCM**: Every message is encrypted and decrypted on the client using `window.crypto.subtle`.
-- **RFC 3986 URL Hash Isolation**: The cryptographic room key resides in the URL `#hash` fragment and is never sent to the signaling server in HTTP requests.
-- **Optional Room PIN Protection**: Hashed PIN protection with a lockout prevents unauthorized room entry.
-- **Strict Content-Security-Policy**: Hardened headers prevent XSS, clickjacking, and unauthorized origin framing.
-
-- **Media-frame E2EE (watch rooms)**: with the full link (`#key`), the SFU forwards ciphertext; the key rotates when the host removes someone.
-- **Server-authorized media**: publish rights come from the server's record of the host, never from the client.
-- **On-device captions & recap**: Whisper in a Web Worker, optional English translation, local Markdown recap.
-
-### 🤝 Real-Time Collaboration & Room Control
-- **Live Canvas Annotations**: Freehand drawing tools and synchronized laser pointer overlay directly on the stream.
-- **Interactive Reactions**: Animated emoji reactions and confetti bursts powered by Canvas Confetti.
-- **Live Diagnostics Dashboard**: Real-time telemetry monitoring FPS, bitrate (kbps), packet loss, and round-trip time (RTT).
-- **Host Privileges**: Manage participant access, kick unauthorized users, or transfer room ownership.
-- **Picture-in-Picture (PiP)**: Keep watch parties playing in a floating desktop overlay while multitasking.
-- **Screen Wake Lock**: Prevents screens from sleeping or dimming during long movie sessions.
-
----
-
-## Architecture & Data Flow
-
-ScreenLoop separates the **signaling plane** from the **media plane**:
-
-```
-        ┌──────────────── Signaling Server (Node.js + Express + Socket.IO) ───────────────┐
-        │  ephemeral rooms · PIN checks · rate limiting · chat relay · SDP/ICE relay       │
-        │  sfu:token (socket) → LiveKit JWT                                                  │
-        └───────────▲──────────────────────────────────────────────────▲──────────────────┘
-                    │ Socket.IO                                        │ Socket.IO
-        ┌───────────┴──────────┐        media (wss)        ┌───────────┴──────────┐
-        │      Host Client     │ ═════════════════════════>│    LiveKit SFU       │
-        │  (React 18 + Vite)   │                           │ (cloud or Docker)    │══> Viewers
-        └──────────────────────┘                           └──────────────────────┘
-        Fallback (no LiveKit) and Video Meet: direct WebRTC P2P mesh between clients.
-        Chat is AES-256-GCM encrypted in the browser; the server relays ciphertext only.
+```mermaid
+flowchart LR
+  H[Host browser] <-->|WebSocket: join, chat, controls| S[Signaling server<br/>Node.js + Socket.IO]
+  V[Viewer browsers] <-->|WebSocket| S
+  H ==>|WebRTC: one upload| L[LiveKit media server]
+  L ==>|WebRTC: one copy each| V
+  H -.->|fallback: direct WebRTC| V
+  S -->|remove a participant| L
+  S <-.->|optional, several nodes| R[(Redis)]
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full breakdown.
+| Layer | Technology |
+|---|---|
+| Client | React 18, Vite, React Router 7, plain CSS with design tokens |
+| Signaling | Node.js, Express, Socket.IO, optional Redis adapter |
+| Media | WebRTC through LiveKit, or peer to peer |
+| Cryptography | Web Crypto (AES-256-GCM, ECDH P-256, HKDF), LiveKit frame encryption |
+| Captions | Whisper in a Web Worker (WebGPU or WebAssembly) |
+| Operations | Docker Compose, nginx, Kubernetes manifests, Prometheus metrics, GitHub Actions |
 
-### Encryption Protocol Lifecycle
+### How someone joins a watch room
 
-1. **Key Generation**: When a room is created, the host browser generates a cryptographically secure 256-bit AES-GCM key via `crypto.subtle.generateKey`.
-2. **Zero-Knowledge URL Sharing**: The key is serialized and appended to the URL fragment (`/room/ROOM_ID#ROOM_KEY`). Per RFC 3986, browser user agents **never** transmit the hash fragment across the network to HTTP or WebSocket servers.
-3. **Payload Encryption**: Chat messages are encrypted with AES-256-GCM and a unique 12-byte initialization vector (IV) before transmission.
-4. **Decryption**: Connected peers extract the key from their local URL hash to decrypt payloads in memory.
+```mermaid
+sequenceDiagram
+  participant V as Viewer
+  participant S as Signaling server
+  participant L as LiveKit
+  V->>S: join (room, name, PIN)
+  S->>S: check PIN, limits and capacity
+  S-->>V: joined + short-lived relay credentials
+  V->>S: request media token
+  S-->>V: token bound to this connection
+  V->>L: connect
+  L-->>V: encrypted picture and sound
+  Note over V: decrypted with the key from the link
+```
 
----
+If LiveKit is not configured or cannot be reached, the host connects to each viewer directly.
 
-## Getting Started
+### Networking
 
-### Prerequisites
+| Traffic | Path |
+|---|---|
+| Signaling | WebSocket over TLS (443), long polling as fallback |
+| Media | UDP to LiveKit (7882), or TCP (7881) where UDP is blocked |
+| Peer to peer | STUN first, then a TURN relay with credentials that expire after 12 hours |
 
-- **Node.js**: `v20` or higher
-- **npm**: `v9.0.0` or higher
-- Modern Chromium, Gecko, or WebKit browser with WebRTC support (Chrome, Edge, Firefox, Brave, Safari 15+)
+### Scaling
 
-### Local Development
+A room lives on one signaling node. A load balancer hashes on the room id so everyone in a room reaches the same node, and Redis relays between nodes. In load tests, 1,500 connections across 3 nodes on one machine received every message (p95 602 ms). Media bandwidth, not signaling, is the real cost at scale. See [System design](docs/SYSTEM_DESIGN.md) for capacity estimates, failure modes and trade-offs.
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/Himanshusingh204/ScreenLoop.git
-   cd ScreenLoop
-   ```
+## Security
 
-2. **Install root, client, and server dependencies:**
-   ```bash
-   # Install root dependencies
-   npm install
+| Protection | Watch room, LiveKit | Watch room, peer to peer | Video Meet |
+|---|---|---|---|
+| Media encrypted in transit | Yes | Yes | Yes |
+| Media end-to-end encrypted | Yes, with the full link | Direct between browsers | No, when LiveKit is used |
+| Chat end-to-end encrypted | Yes, with the full link | Yes, with the full link | No |
 
-   # Install client and server dependencies
-   cd client && npm install
-   cd ../server && npm install
-   cd ..
-   ```
+- The key sits after the `#` in the link. Browsers never send that part to a server.
+- Removing someone changes the media key for everyone who stays.
+- Host actions, PIN attempts, message sizes and event rates are checked on the server.
+- **The link is the credential.** Anyone with the full link can join, unless you set a PIN or block them.
 
-3. **Start the backend signaling server (port 4000):**
-   ```bash
-   cd server
-   npm run dev
-   ```
+Read the [threat model](docs/THREAT_MODEL.md) for the known limits, and report problems through [SECURITY.md](SECURITY.md).
 
-4. **In a separate terminal, start the frontend Vite client (port 5173):**
-   ```bash
-   cd client
-   npm run dev
-   ```
+## Run it locally
 
-5. Visit `http://localhost:5173` in your browser. Open a secondary browser or incognito window to simulate multiple participants.
-
----
-
-## Deployment
-
-ScreenLoop is engineered for zero-config production deployment.
-
-### Frontend Deployment (Vercel)
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FHimanshusingh204%2FScreenLoop)
-
-The repository includes a production-ready [vercel.json](vercel.json) at the root level and in the [client/](client/vercel.json) directory:
-
-1. Click the **Deploy with Vercel** button above, or import your GitHub repository on [vercel.com](https://vercel.com).
-2. Configure the following Environment Variable in your Vercel Project Settings:
-   - `VITE_SERVER_URL`: URL of your deployed signaling server (e.g. `https://screenloop-server.onrender.com`).
-3. Deploy! Single-page app routing, WebRTC media policies, and immutable asset caching are handled automatically.
-
-### Backend Signaling Deployment (Render / Railway)
-
-The signaling/token server is lightweight and can run on free or low-cost cloud tiers. For SFU streaming, also set up LiveKit (free [LiveKit Cloud](https://cloud.livekit.io) tier or the bundled `docker-compose.yml`); without it, watch parties fall back to P2P. See [DEPLOYMENT.md](DEPLOYMENT.md).
-
-#### Deploy to Render:
-1. Create a new **Web Service** on [render.com](https://render.com).
-2. Connect your repository.
-3. Configure the service settings:
-   - **Root Directory**: `server`
-   - **Build Command**: `npm install`
-   - **Start Command**: `node src/index.js`
-4. Set Environment Variables:
-   - `PORT`: `4000`
-   - `ALLOWED_ORIGIN`: Your deployed Vercel frontend URL (e.g., `https://screen-loop.vercel.app`).
-   - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`: LiveKit credentials (optional; enables SFU).
-
-### Environment Variables
-
-Copy `client/.env.example` and `server/.env.example` to `.env` files. Main variables:
-
-#### Client (`client/.env`)
-| Variable | Description | Default (Dev) |
-| :--- | :--- | :--- |
-| `VITE_SERVER_URL` | Base URL of the signaling/token server | `http://localhost:4000` |
-| `VITE_LIVEKIT_URL` | LiveKit WebSocket URL (optional) | unset |
-| `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` | Static TURN credentials (public in the bundle; prefer `TURN_SECRET` on the server) | unset |
-
-#### Server (`server/.env`)
-| Variable | Description | Default (Dev) |
-| :--- | :--- | :--- |
-| `PORT` | Listening port | `4000` |
-| `ALLOWED_ORIGIN` | Comma-separated CORS origins | `http://localhost:5173` |
-| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | LiveKit credentials for token minting (`sfu:token`) | see `.env.example` |
-| `MAX_PARTICIPANTS`, `MAX_MEET_PARTICIPANTS`, `MAX_ROOMS`, `ROOM_TTL_MS`, `MEET_TTL_MS` | Capacity and lifecycle limits | see `.env.example` |
-| `ROOM_LISTING_ENABLED` | Expose `/api/rooms` (off in production by default) | on in dev |
-| `LIVEKIT_API_URL` | How the server reaches LiveKit internally (when `LIVEKIT_URL` is the browser-facing URL) | falls back to `LIVEKIT_URL` |
-| `REDIS_URL` | Enables the Socket.IO Redis adapter (multi-node). Requires an LB hashing on `?room=` | unset (single node) |
-| `TRUST_PROXY` | `true` only behind your own proxy that overwrites `X-Forwarded-For` | unset |
-| `MAX_IP_CONNECTIONS`, `SPAM_MAX_EVENTS` | Per-IP limits (raise behind a shared NAT/LB) | `50`, `20` |
-| `TURN_URLS`, `TURN_SECRET` | coturn relay for strict NATs; browsers receive a credential that expires after 12 hours | unset |
-| `METRICS_TOKEN` | Require `Authorization: Bearer` on `/metrics` | unset (open) |
-
-Client build flag: `VITE_MEET_SFU=true` runs Video Meet on LiveKit (mesh fallback on failure).
-
----
-
-## Keyboard Shortcuts
-
-| Shortcut | Action | Scope |
-| :---: | :--- | :--- |
-| <kbd>F</kbd> | Toggle Fullscreen mode | Active Room |
-| <kbd>M</kbd> | Mute / Unmute stream audio | Active Room |
-| <kbd>Esc</kbd> | Close overlays, sidebars, or exit fullscreen | Global |
-| <kbd>Enter</kbd> | Send chat message | Chat Panel |
-| <kbd>Shift</kbd> + <kbd>Enter</kbd> | Insert new line in chat | Chat Panel |
-
----
-
-## Testing & Quality Assurance
-
-Comprehensive unit and integration test suites cover signaling logic, room state, crypto sanitization, and UI utilities.
+Requires Node.js 20 or newer.
 
 ```bash
-# Run server test suite (Vitest)
-cd server
-npm test
+git clone https://github.com/Himanshusingh204/ScreenLoop.git
+cd ScreenLoop
 
-# Run client test suite (Vitest)
-cd client
-npm test
+# terminal 1: signaling server on :4000
+cd server && npm install && npm run dev
 
-# Run client production build verification
-cd client
-npm run build
+# terminal 2: website on :5173
+cd client && npm install && npm run dev
 ```
 
-Current baseline: **server 175 tests, client 90 tests, lint clean, build OK**.
+Open http://localhost:5173, create a room, and open the invite link in a second window. This uses peer-to-peer media. To run LiveKit as well, use `docker compose up`.
 
-Beyond unit tests, `e2e/` drives real Chrome against a real LiveKit server (Meet on the SFU and its fallback, media E2EE, kick and key rotation, captions benchmark). See [e2e/README.md](e2e/README.md) and [docs/VERIFICATION.md](docs/VERIFICATION.md). `loadtest/` holds the Socket.IO load test and published baseline.
+## Configuration
 
----
+Copy the `.env.example` files. Everything is optional for local use.
 
-## Repository Structure
+| Where | Variable | Purpose |
+|---|---|---|
+| Client | `VITE_SERVER_URL` | Address of the signaling server |
+| Client | `VITE_MEET_SFU` | `true` runs Video Meet through LiveKit |
+| Server | `ALLOWED_ORIGIN` | Website addresses allowed to connect |
+| Server | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Media server; without it, media is peer to peer |
+| Server | `TURN_URLS`, `TURN_SECRET` | Relay for people behind strict firewalls |
+| Server | `REDIS_URL` | Several signaling nodes |
+| Server | `TRUST_PROXY` | `true` only behind your own proxy |
+| Server | `METRICS_TOKEN` | Protects `/metrics` |
 
-```
-ScreenLoop/
-├── .github/
-│   ├── ISSUE_TEMPLATE/        # Structured Bug Report & Feature Request templates
-│   ├── workflows/             # CI Build matrix & CodeQL security scans
-│   ├── PULL_REQUEST_TEMPLATE  # Standardized PR checklist
-│   └── dependabot.yml         # Automated dependency updates
-├── client/                    # React 18 frontend application (Vite)
-│   ├── public/                # Static assets, SVG icons, manifest
-│   ├── src/
-│   │   ├── components/        # Reusable UI components & dialogs
-│   │   ├── hooks/             # LiveKit, WebRTC, Meet, signaling, wake lock & recording hooks
-│   │   ├── pages/             # Route pages (Home, Room, Security, Roadmap, etc.)
-│   │   ├── styles/            # Vanilla CSS design tokens & component styles
-│   │   ├── ai/                # On-device captions: chunker, worker, recap
-│   │   └── utils/             # AES crypto, media-key rotation, SFU helpers, audio booster, sanitizers
-│   └── vercel.json            # Client-specific Vercel routing & headers
-├── server/                    # Node.js Socket.IO signaling service
-│   ├── src/
-│   │   ├── index.js           # Server bootstrap & health check endpoints
-│   │   ├── roomManager.js     # Ephemeral in-memory room state
-│   │   ├── livekitToken.js    # LiveKit access-token minting
-│   │   ├── livekitAdmin.js    # Server-side SFU control (remove kicked users)
-│   │   ├── redisAdapter.js    # Optional multi-node Socket.IO adapter
-│   │   ├── metrics.js         # Prometheus metrics
-│   │   ├── socketHandlers.js  # Signaling, chat, sync & Meet event router
-│   │   └── rateLimiter.js     # IP & socket connection rate limiting
-│   └── __tests__/             # Server vitest test suites
-├── deploy/                    # nginx LB, 3-node compose, Kubernetes manifests
-├── e2e/                       # Live real-browser + real-LiveKit checks
-├── loadtest/                  # Socket.IO load test and baseline
-├── vercel.json                # Root zero-config Vercel deployment configuration
-├── CONTRIBUTING.md            # Contributor setup & branching guides
-├── CODE_OF_CONDUCT.md         # Contributor Covenant Code of Conduct
-├── SECURITY.md                # Security policy & private vulnerability reporting
-└── LICENSE                    # MIT License
+Limits and the full list are in [DEPLOYMENT.md](DEPLOYMENT.md), along with steps for Vercel, Render and Docker.
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| <kbd>F</kbd> | Fullscreen |
+| <kbd>M</kbd> | Mute or unmute the film |
+| <kbd>P</kbd> | Picture in picture |
+| <kbd>Esc</kbd> | Close a menu or dialog |
+| <kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd> | Send a message / new line |
+
+## Tests
+
+```bash
+cd server && npm test      # 195 tests
+cd client && npm test      # 97 tests
+cd e2e && npm install && node controls.js   # needs Chrome and the app running
 ```
 
-> 📖 For the repo layout and contributor rules, see [PROJECT_MEMORY.md](PROJECT_MEMORY.md); for how it works, [ARCHITECTURE.md](ARCHITECTURE.md).
+`e2e/controls.js` opens real Chrome tabs, clicks every room and Meet control, and checks the result on the other person's screen. Results and what has **not** been tested (Safari, Firefox and real phones) are in the [verification log](docs/VERIFICATION.md).
 
----
+## Project layout
 
-## Security & Privacy
+```
+client/     website (React)
+server/     signaling server (Node.js)
+e2e/        browser tests and screenshot script
+loadtest/   connection load test and results
+deploy/     nginx, multi-node Compose, Kubernetes
+docs/       system design, threat model, verification, case study
+```
 
-- **Zero Data Collection**: ScreenLoop maintains no persistent databases, logs no user accounts, and stores no analytical tracking scripts.
-- **Ephemeral State**: Rooms and connection metadata exist only in memory on the signaling server and are immediately garbage-collected when the host disconnects.
-- **Encryption**: media is DTLS-SRTP encrypted in transit; in watch rooms the full link additionally end-to-end encrypts media frames (the SFU sees ciphertext), and chat is end-to-end encrypted. Video Meet and the P2P fallback are not frame-encrypted. See [THREAT_MODEL](docs/THREAT_MODEL.md) for limits (a kick is not a ban; the link is the credential).
-- **Vulnerability Disclosures**: If you discover a security vulnerability, please report it via [GitHub Security Advisories](https://github.com/Himanshusingh204/ScreenLoop/security/advisories/new) as detailed in our [Security Policy](SECURITY.md).
+## Contributing
 
----
-
-## Contributing & Community
-
-Contributions make open-source software incredible. We welcome bug fixes, documentation improvements, and feature contributions!
-
-- Review our [Contributing Guide](CONTRIBUTING.md) to get started with branching and testing.
-- Please review and adhere to our [Code of Conduct](CODE_OF_CONDUCT.md).
-- Open discussions and feature suggestions in our [GitHub Issues](https://github.com/Himanshusingh204/ScreenLoop/issues).
-
----
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
-
-<div align="center">
-  <sub>Built with ❤️ for watch parties, privacy, and seamless peer-to-peer collaboration.</sub>
-</div>
+[MIT](LICENSE)

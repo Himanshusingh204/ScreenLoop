@@ -15,26 +15,34 @@
 8. [Room Lifecycle](#8-room-lifecycle)
 9. [Deployment](#9-deployment)
 10. [Development Guide](#10-development-guide)
+11. [Scaling, security and verification](#11-scaling-security-and-verification-see-docs)
 
 ---
 
 ## 1. System Overview
 
-```
-┌──────────────────────── Client (React 18 + Vite) ─────────────────────────┐
-│  /room/:id  Watch Party      /meet/:id  Video Meet      static info pages │
-│  useLiveKitRoom + useWebRTC   useMeetRTC (mesh)                           │
-└───────┬──────────────────────────────┬─────────────────────┬──────────────┘
-        │ Socket.IO (signaling, chat)  │ sfu:token (socket)  │ wss:// media
-        ▼                              ▼                     ▼
-┌─────────────── Signaling Server (Node + Express + Socket.IO) ┐   ┌── LiveKit SFU ──┐
-│ rooms, PIN checks, rate limits, chat relay, SDP/ICE relay,   │   │ cloud or Docker │
-│ LiveKit JWT minting (livekit-server-sdk)                     │   │ 7880/7881/7882  │
-└──────────────────────────────────────────────────────────────┘   └─────────────────┘
+```mermaid
+flowchart TB
+  subgraph Client["Client: React 18 + Vite"]
+    W["/room/:id<br/>useLiveKitRoom + useWebRTC"]
+    M["/meet/:id<br/>useMeetRTC or useMeetLiveKit"]
+  end
+  subgraph Signal["Signaling: Node + Express + Socket.IO"]
+    H["socketHandlers<br/>rooms, chat, SDP/ICE relay"]
+    R["roomManager<br/>rooms in memory, PIN checks"]
+    T["livekitToken + iceServers<br/>short-lived credentials"]
+  end
+  L["LiveKit media server<br/>7880 / 7881 / 7882"]
+  W <-->|Socket.IO| H
+  M <-->|Socket.IO| H
+  H --> R
+  H --> T
+  W ==>|WebRTC| L
+  M ==>|WebRTC, opt-in| L
 ```
 
 - **No accounts, no database.** Room state is ephemeral and held in server memory.
-- The signaling server never carries media. Media flows either through LiveKit (watch rooms) or directly between peers (fallback and Meet).
+- The signaling server never carries media. Media flows either through LiveKit (watch rooms) or directly between peers (the fallback, and Meet by default).
 
 ## 2. Two Media Paths
 
@@ -46,7 +54,7 @@
 **Watch Party flow**
 
 1. After joining the room over Socket.IO (membership and PIN already enforced), the client emits `sfu:token` `{kind, roomId}` and receives `{token, url}` in the ack. Identity is the socket id; only the recorded host may publish. There is no HTTP token endpoint.
-2. The server verifies the room PIN (timing-safe) and mints a LiveKit JWT with `livekit-server-sdk`.
+2. The server confirms the socket is in the room and mints a LiveKit JWT with `livekit-server-sdk`.
 3. `useLiveKitRoom` connects to `LIVEKIT_URL` and publishes/subscribes tracks.
 4. If LiveKit is unconfigured or unreachable, `useWebRTC` is used: the host sends an SDP offer per viewer (`webrtc:offer` / `webrtc:answer` / `webrtc:ice`).
 
@@ -104,13 +112,15 @@ Handlers verify the sender is a member of the target room before relaying. The s
 
 ## 6. Encryption Model
 
-**What is end-to-end encrypted: chat.**
+**End-to-end encrypted: watch-room chat, and watch-room media through LiveKit.** Meet chat and Meet media through LiveKit are not.
+
+**Chat**
 
 1. The host generates a 256-bit AES-GCM key (`crypto.subtle.generateKey`) and puts it in the URL fragment: `/room/ID#KEY`.
 2. Browsers never send the fragment in HTTP or WebSocket requests, so the server never sees the key.
 3. Each message is encrypted with a fresh 12-byte IV; the payload is `IV || ciphertext`, base64url encoded. The server relays ciphertext only. A wrong key makes decryption return `null`.
 
-**Media encryption.** Audio/video is protected in transit by WebRTC DTLS-SRTP everywhere. Watch-room frames are additionally end-to-end encrypted (below); Meet and the P2P fallback are not. In P2P mode that is effectively peer-to-peer; in LiveKit mode the SFU terminates DTLS-SRTP and can access media. Watch-room media-frame E2EE is **implemented and verified against a live SFU** (`docs/VERIFICATION.md`): `useLiveKitRoom` enables LiveKit's `ExternalE2EEKeyProvider` with the URL-fragment key, and `MediaKeyCoordinator` (`client/src/utils/mediaKeyCoordinator.js`) rotates it on a kick by wrapping a fresh key to each remaining peer's ECDH public key; the server only relays (`e2ee:hello`, `e2ee:rekey`, host-only). A viewer whose link lacks the `#key` cannot decode an encrypted stream. A kick is not a ban: the link is the credential, so a removed user who rejoins with it is given the current key. Video Meet is not frame-encrypted.
+**Media encryption.** Audio/video is protected in transit by WebRTC DTLS-SRTP everywhere. Watch-room frames are additionally end-to-end encrypted (below); Meet and the P2P fallback are not. In P2P mode media goes directly between browsers (a TURN relay sees only ciphertext). LiveKit terminates DTLS-SRTP, so it could read Meet media, but it sees only ciphertext for watch rooms. Watch-room media-frame E2EE is **implemented and verified against a live SFU** (`docs/VERIFICATION.md`): `useLiveKitRoom` enables LiveKit's `ExternalE2EEKeyProvider` with the URL-fragment key, and `MediaKeyCoordinator` (`client/src/utils/mediaKeyCoordinator.js`) rotates it on a kick by wrapping a fresh key to each remaining peer's ECDH public key; the server only relays (`e2ee:hello`, `e2ee:rekey`, host-only). A viewer whose link lacks the `#key` cannot decode an encrypted stream. A kick is not a ban: the link is the credential, so a removed user who rejoins with it is given the current key. Video Meet is not frame-encrypted.
 
 ## 7. Security Layers
 
@@ -136,7 +146,7 @@ Handlers verify the sender is a member of the target room before relaying. The s
 | Frontend | Vercel (`vercel.json`, root dir `client`) | SPA rewrites, CSP, Permissions-Policy for camera/mic/display-capture |
 | Signaling | Render (`render.yaml`, root dir `server`) | `/health` health check |
 | Full stack | `docker-compose.yml` | LiveKit (7880/7881/7882-udp), server (4000), client (3000) |
-| CI | `.github/workflows/ci.yml`, `codeql.yml` | Client and server tests on Node 18/20, client build, server smoke test |
+| CI | `.github/workflows/ci.yml`, `codeql.yml` | Client tests on Node 20/22, server tests on Node 18/20, client build, server smoke test |
 
 Environment variables are documented in [DEPLOYMENT.md](DEPLOYMENT.md) and the `.env.example` files. TURN is optional (`TURN_URLS` + `TURN_SECRET` on the server); without it production uses STUN only.
 
@@ -155,6 +165,8 @@ npm run build --prefix client
 - **New socket event:** add the handler in `server/src/socketHandlers.js` (validate membership first), add a test in `server/__tests__/`, then consume it in the relevant hook.
 - **Styling:** use tokens from `styles/tokens.css`; do not add a CSS framework.
 - **Icons:** export from `components/icons/index.js` (Phosphor).
+
+---
 
 ## 11. Scaling, security and verification (see `docs/`)
 - **Scale-out:** rooms live in one node's memory; the load balancer hashes on `?room=`; the optional Redis adapter relays broadcasts. Deploy files are in `deploy/`. See `docs/SYSTEM_DESIGN.md`.

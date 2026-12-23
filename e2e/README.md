@@ -22,6 +22,9 @@ ONLY=room MODE=p2p APP=http://localhost:5174 node controls.js   # one half; serv
 
 Also works through the 3-node stack: `docker compose -f deploy/docker-compose.scale.yml up --build -d` (LB on :4000, LiveKit on :7880), then `node watch.js`.
 
+## README screenshots
+`node shots.js` regenerates `docs/images` from the running app, using a scene drawn in code instead of real footage.
+
 ## Caption benchmark
 `bench.js` plays a synthetic-speech clip as the host's shared audio and reads the viewer's captions. Clips are generated locally with Windows TTS from the `ref*.txt` passages (WAVs are git-ignored):
 ```powershell

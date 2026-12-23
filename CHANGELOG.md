@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- Consolidated docs: dropped the unimplemented auth and database proposals, the file-structure guide, the SFU design note and the master-plan files. Their live content moved into `PROJECT_MEMORY.md` and `docs/SYSTEM_DESIGN.md`.
+- Consolidated docs: dropped the unimplemented auth and database proposals, the file-structure guide, the SFU design note and the master-plan files. Their live content moved into `ARCHITECTURE.md` and `docs/SYSTEM_DESIGN.md`.
+- The unused home-page background image (2 MB).
 
 ### Added
 
@@ -71,7 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Structured GitHub Issue Forms for bug reports and feature proposals (`.github/ISSUE_TEMPLATE/`).
 - Automated dependency update configuration via `.github/dependabot.yml`.
 - Turnkey deployment configurations for Vercel (`vercel.json`) and Render (`render.yaml`).
-- Centralized architecture and memory context file (`PROJECT_MEMORY.md`).
+- Central architecture notes.
 
 ### Changed
 - **Navbar Update**: Replaced `Security` in primary header navigation (`SiteHeader.jsx`) with `Video Meet` (`/meet`). Retained Security documentation link in `SiteFooter.jsx`.
