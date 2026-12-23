@@ -83,12 +83,15 @@ function checkReactionRate(socket) {
   return record.count <= REACTION_MAX_PER_SEC;
 }
 
+// Per IP and room: a correct PIN in the attacker's own room must not reset guesses against another one.
+const pinKey = (socket, roomId) => `${getClientKey(socket)}|${roomId}`;
+
 /**
  * Checks if a client has exceeded the PIN guess limit.
  * Returns true if allowed to guess, false if locked out.
  */
-function checkPinBruteForce(socket) {
-  const key = getClientKey(socket);
+function checkPinBruteForce(socket, roomId = '') {
+  const key = pinKey(socket, roomId);
   const now = Date.now();
   const record = pinAttempts.get(key);
 
@@ -108,8 +111,8 @@ function checkPinBruteForce(socket) {
 /**
  * Record a failed PIN attempt (keyed by IP).
  */
-function recordFailedPin(socket) {
-  const key = getClientKey(socket);
+function recordFailedPin(socket, roomId = '') {
+  const key = pinKey(socket, roomId);
   const now = Date.now();
   const record = pinAttempts.get(key);
 
@@ -123,8 +126,8 @@ function recordFailedPin(socket) {
 /**
  * Reset failed PIN attempts on success (keyed by IP).
  */
-function resetFailedPin(socket) {
-  const key = getClientKey(socket);
+function resetFailedPin(socket, roomId = '') {
+  const key = pinKey(socket, roomId);
   pinAttempts.delete(key);
 }
 

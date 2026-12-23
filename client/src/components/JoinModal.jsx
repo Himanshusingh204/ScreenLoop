@@ -12,7 +12,7 @@ import { FilmStrip, RocketLaunch, ArrowRight, ArrowLeft, Eye, EyeSlash } from '.
  * @param {string|null} props.error
  * @param {boolean} props.loading
  */
-export function JoinModal({ roomId, isCreating, onJoin, error, loading, showGoHome = false }) {
+export function JoinModal({ roomId, isCreating, onJoin, error, loading, showGoHome = false, connected = true }) {
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem('sl-name') || '';
@@ -20,7 +20,14 @@ export function JoinModal({ roomId, isCreating, onJoin, error, loading, showGoHo
       return '';
     }
   });
-  const [pin, setPin] = useState('');
+  const [pin, setPin] = useState(() => {
+    // PIN chosen on the Home page for a room being created there
+    try {
+      return (isCreating && sessionStorage.getItem(`room-pin-${roomId}`)) || '';
+    } catch {
+      return '';
+    }
+  });
   const [showPin, setShowPin] = useState(false);
   const [gender, setGender] = useState('neutral');
 
@@ -32,6 +39,9 @@ export function JoinModal({ roomId, isCreating, onJoin, error, loading, showGoHo
     } catch {
       /* ignore quota errors */
     }
+    try {
+      sessionStorage.removeItem(`room-pin-${roomId}`);
+    } catch { /* ignore */ }
     onJoin({ name: name.trim(), pin: pin.trim(), gender });
   };
 
@@ -162,6 +172,9 @@ export function JoinModal({ roomId, isCreating, onJoin, error, loading, showGoHo
               <><ArrowRight size={16} /> Enter Watch Room</>
             )}
           </button>
+          {!connected && (
+            <p className="join-hint" role="status">Connecting to the server… after a quiet spell this can take up to a minute.</p>
+          )}
           {!name.trim() && !loading && (
             <p className="join-hint" role="status">Enter a display name to continue.</p>
           )}

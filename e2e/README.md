@@ -12,6 +12,14 @@ node meet.js                 # Meet on the SFU: 3 tabs, tiles decode, LiveKit se
 docker stop <livekit>; FALLBACK=1 node meet.js   # SFU down: mesh fallback still gives 3 tiles each
 node watch.js                # watch-room E2EE, host-only publish, kick+rotation, late joiner
 ```
+
+### Every control
+```bash
+node controls.js                                            # APP defaults to http://localhost:5173
+ONLY=room MODE=p2p APP=http://localhost:5174 node controls.js   # one half; server started without LIVEKIT_URL
+```
+`WANT_SFU=1` also fails the run if media fell back to peer-to-peer. Run at most two at a time: video encoding fills a laptop CPU and causes false failures. On Docker Desktop, expect frozen video over its UDP relay; expose only LiveKit's TCP port instead.
+
 Also works through the 3-node stack: `docker compose -f deploy/docker-compose.scale.yml up --build -d` (LB on :4000, LiveKit on :7880), then `node watch.js`.
 
 ## Caption benchmark

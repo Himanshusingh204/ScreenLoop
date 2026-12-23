@@ -1,5 +1,5 @@
 // Room.jsx — Main watch room orchestrator with Web APIs & clean barrel imports
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 
 // Clean Barrel Imports
@@ -32,7 +32,8 @@ import {
   useMediaKeyRotation,
 } from '../hooks';
 
-import { fireRoomLaunchConfetti, addRecentRoom } from '../utils';
+import { fireRoomLaunchConfetti, addRecentRoom, setTurnServers } from '../utils';
+import { isShortcut } from '../utils/shortcuts';
 import { CornersIn } from '../components/icons';
 
 const SERVER_URL =
@@ -40,6 +41,8 @@ const SERVER_URL =
   (import.meta.env.DEV
     ? 'http://localhost:4000'
     : (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'));
+
+const sessionKey = (roomId) => `room-session-${roomId}`;
 
 export default function Room() {
   const { roomId } = useParams();
@@ -61,7 +64,7 @@ export default function Room() {
   const [modalError, setModalError] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(
-    () => typeof window === 'undefined' || window.matchMedia('(min-width: 769px)').matches
+    () => window.matchMedia('(min-width: 768px) and (min-height: 501px)').matches
   );
   const [isSharing, setIsSharing]   = useState(false);
   const [remoteStream, setRemoteStream] = useState(null);
@@ -70,8 +73,10 @@ export default function Room() {
   // Modals and Overlays State
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [statsVisible, setStatsVisible]       = useState(false);
+  const [sessionId, setSessionId] = useState(null); // socket id the server last accepted into the room
   const [drawModeActive, setDrawModeActive]   = useState(false);
-  const [hostDisconnected, setHostDisconnected] = useState(false);
+  const [closedMessage, setClosedMessage] = useState('');
+  const [unread, setUnread] = useState(0); // chat that arrived while the sidebar was closed
 
   // Shared signaling connection (Phase 2: useSignalingSocket)
   const {
@@ -93,8 +98,6 @@ export default function Room() {
   const hideTimer = useRef(null);
 
   // Web APIs Hooks (Wake Lock, SFX Synthesizer, Network Status)
-  const isMediaActive = isSharing || !!remoteStream;
-  useWakeLock(isMediaActive);
   const { isOnline } = useNetworkStatus();
   const { playJoinChime, playLeaveChime, playMessagePing, playReactionPop } = useSoundEffects();
 
@@ -104,7 +107,8 @@ export default function Room() {
   const roomRef     = useRef(null);
 
   // Latest join credentials (name/pin/gender) — used to re-join after a reconnect.
-  const joinInfoRef = useRef({ name: '', pin: '', gender: 'neutral' });
+  const joinInfoRef = useRef({ name: '', pin: '', gender: 'neutral', isHost: false, hostToken: '' });
+  const rejoinTriesRef = useRef(0);
   // Latest phase — lets error handlers behave differently before/after joining.
   const phaseRef = useRef(phase);
   useEffect(() => {
@@ -118,40 +122,58 @@ export default function Room() {
   // Owned by useSignalingSocket (shared hook). Room-specific rejoin logic lives
   // in the WebRTC signaling effect + auto-rejoin effect below.
 
+  // Keep this tab's way back into the room (refresh, dropped connection)
+  const rememberJoin = useCallback((patch) => {
+    joinInfoRef.current = { ...joinInfoRef.current, ...patch };
+    try {
+      sessionStorage.setItem(sessionKey(roomId), JSON.stringify(joinInfoRef.current));
+    } catch { /* storage unavailable — only refresh recovery is lost */ }
+  }, [roomId]);
+  const forgetJoin = useCallback(() => {
+    try {
+      sessionStorage.removeItem(sessionKey(roomId));
+    } catch { /* ignore */ }
+  }, [roomId]);
+
+  // First entry: a host creates, everyone else joins. A host with a token is returning, so tries to join first.
+  const enterRoom = useCallback(() => {
+    const { name, pin, gender, isHost, hostToken } = joinInfoRef.current;
+    if (isHost && !hostToken) socket.emit('room:create', { roomId, name, pin, gender });
+    else socket.emit('room:join', { roomId, name, pin, gender, hostToken });
+  }, [socket, roomId]);
+
   // Auto-rejoin from sessionStorage on refresh
   useEffect(() => {
     if (!socket) return;
     try {
-      const saved = sessionStorage.getItem(`room-session-${roomId}`);
-      if (saved) {
-        const { name, pin, gender, isHost } = JSON.parse(saved);
-        joinInfoRef.current = { name, pin: pin || '', gender: gender || 'neutral' };
-        setMyName(name);
-        setModalLoading(true);
-        if (isHost) {
-          socket.emit('room:create', { roomId, name, pin, gender });
-        } else {
-          socket.emit('room:join', { roomId, name, pin, gender });
-        }
-      }
+      const saved = JSON.parse(sessionStorage.getItem(sessionKey(roomId)));
+      if (!saved?.name) return;
+      joinInfoRef.current = saved;
+      setMyName(saved.name);
+      setModalLoading(true);
+      enterRoom();
     } catch { /* ignore corrupt data */ }
-  }, [socket, roomId]);
+  }, [socket, roomId, enterRoom]);
+
+  // Every way a share can end (our button, the browser's own bar, P2P or SFU) goes through here
+  const shareEndedRef = useRef(null);
 
   // WebRTC Engine
   const {
     startScreenShare, sendOfferToViewer,
     handleOffer, handleAnswer, handleIce,
-    stopScreenShare, localStream, peers,
+    stopScreenShare, closePeer, localStream, peers,
   } = useWebRTC({
     socket,
     isHost: isActualHost,
     onStream: (stream) => setRemoteStream(stream),
-    onTrackEnded: () => setIsSharing(false),
+    onTrackEnded: () => shareEndedRef.current?.(),
   });
 
   // LiveKit SFU Media Engine
   const {
     room: lkRoom,
+    localScreenStream: lkLocalStream,
     isConnected: isLiveKitActive,
     remoteScreenStream: lkRemoteStream,
     startScreenShare: startLiveKitScreenShare,
@@ -160,7 +182,6 @@ export default function Room() {
     rotateKey: rotateMediaKey,
     e2eeActive,
     keyStateRef: mediaKeyStateRef,
-    remoteAudioStream: lkAudioStream,
     describedAvailable,
     describing,
     setDescribedAudio,
@@ -172,40 +193,36 @@ export default function Room() {
     isHost: isActualHost,
     e2eeKey: roomKey || null,
     enabled: phase === 'room' && !!myName,
-    onScreenTrackSubscribed: (stream) => {
-      setRemoteStream(stream);
-      addToastRef.current?.('📡 Connected via LiveKit High-Speed SFU');
-    },
-    onScreenTrackUnsubscribed: () => {
-      setRemoteStream(null);
-    },
+    sessionId: isActualHost ? null : sessionId, // not for the host: re-connecting would end their share
+    onLocalShareEnded: () => shareEndedRef.current?.(),
   });
 
-  // LiveKit self-view: when the host shares via the SFU, build a local stream
-  // from the SFU local participant's video track so the host sees their own
-  // screen (and screen recording has a capture source).
-  const livekitSelfStream = useMemo(() => {
-    if (!isLiveKitActive || !isActualHost) return null;
-    const track = lkRoom?.localParticipant?.videoTrack?.mediaStreamTrack;
-    if (!track) return null;
-    return new MediaStream([track]);
-  }, [isLiveKitActive, isActualHost, lkRoom]);
+  const stream = isActualHost
+    ? (isSharing ? lkLocalStream || localStream.current : null)
+    : lkRemoteStream || remoteStream;
+
+  useWakeLock(!!stream);
 
   // Screen Recording Hook
-  const recordingStream = isActualHost ? (livekitSelfStream || localStream.current) : remoteStream;
   const {
     isRecording,
     recordingTime,
     startRecording,
     stopRecording,
-  } = useScreenRecording(recordingStream);
+  } = useScreenRecording(isActualHost ? stream : null);
 
   // Telemetry Hook
+  const getSfuReport = useCallback(() => {
+    const pubs = isActualHost
+      ? [...lkRoom.localParticipant.videoTrackPublications.values()]
+      : [...lkRoom.remoteParticipants.values()].flatMap((p) => [...p.videoTrackPublications.values()]);
+    return pubs.find((p) => p.track)?.track.getRTCStatsReport();
+  }, [lkRoom, isActualHost]);
   const streamStats = useWebRTCStats({
     peersRef: peers,
     isHost: isActualHost,
-    isSharing: isSharing || !!remoteStream,
-    enabled: true,
+    isSharing: !!stream,
+    getSfuReport: isLiveKitActive && lkRoom ? getSfuReport : null,
   });
 
   // Room State & Crypto Messaging
@@ -231,21 +248,21 @@ export default function Room() {
     if (e2eeActive) addToast('🔒 Media is end-to-end encrypted');
   }, [e2eeActive, addToast]);
 
-  // Surface LiveKit failures as toasts (falls back to WebRTC automatically).
-  useEffect(() => {
-    if (lkError) addToast(`⚠️ LiveKit high-speed link unavailable — using peer-to-peer fallback ()`);
-  }, [lkError, addToast]);
-
   // Play audio on new incoming chat messages
   const lastMsgCount = useRef(0);
   useEffect(() => {
     if (chatMessages.length > lastMsgCount.current) {
-      if (lastMsgCount.current > 0) {
+      const incoming = chatMessages.slice(lastMsgCount.current).filter((m) => !m.system && m.socketId !== socket?.id).length;
+      if (incoming) {
         playMessagePing();
+        if (!sidebarOpen) setUnread((n) => n + incoming);
       }
-      lastMsgCount.current = chatMessages.length;
     }
-  }, [chatMessages, playMessagePing]);
+    lastMsgCount.current = chatMessages.length;
+  }, [chatMessages, playMessagePing, sidebarOpen, socket]);
+  useEffect(() => {
+    if (sidebarOpen) setUnread(0);
+  }, [sidebarOpen]);
 
   // Network offline alerts
   useEffect(() => {
@@ -258,9 +275,9 @@ export default function Room() {
   useEffect(() => {
     if (!socket) return;
     const onFailed = () => addToast('❌ Could not reconnect. Please refresh.');
-    socket.on('reconnect_failed', onFailed);
+    socket.io.on('reconnect_failed', onFailed);
     return () => {
-      socket.off('reconnect_failed', onFailed);
+      socket.io.off('reconnect_failed', onFailed);
     };
   }, [socket, addToast]);
 
@@ -270,28 +287,40 @@ export default function Room() {
     const handleStreamEnd = () => {
       // Host ended the screen share — clear the stream on viewers
       setRemoteStream(null);
-      setIsSharing(false);
     };
     socket.on('webrtc:offer',  handleOffer);
     socket.on('webrtc:answer', handleAnswer);
     socket.on('webrtc:ice',    handleIce);
     socket.on('webrtc:stream-end', handleStreamEnd);
-    socket.on('webrtc:stop', handleStreamEnd); // legacy fallback
-    socket.on('room:promoted-to-host', () => {
+    const onPromoted = ({ hostToken } = {}) => {
       setIsActualHost(true);
-      addToast('👑 You have been promoted to Host!');
-    });
-    socket.on('room:closed', ({ message }) => {
-      addToast(`🛑 ${message}`);
-      setHostDisconnected(true);
-      setTimeout(() => {
-        window.location.href = '/';
-      }, 3000);
-    });
-    socket.on('room:host-disconnected', () => {
-      setHostDisconnected(true);
-      addToast('⚠️ Host disconnected — waiting for reconnection…');
-    });
+      setRemoteStream(null); // the previous host's picture is gone
+      // A token means a deliberate hand-over: from now on this tab is the one that can reclaim the room
+      if (hostToken) rememberJoin({ isHost: true, hostToken });
+    };
+    socket.on('room:promoted-to-host', onPromoted);
+    const onDemoted = ({ message }) => {
+      shareEndedRef.current?.({ demoted: true });
+      setIsActualHost(false);
+      addToast(`👑 ${message}`);
+    };
+    socket.on('room:demoted', onDemoted);
+    const onLeft = ({ socketId, newHostId }) => {
+      closePeer(socketId);
+      if (newHostId) setRemoteStream(null);
+    };
+    socket.on('room:user-left', onLeft);
+    const onKicked = () => {
+      forgetJoin();
+      setClosedMessage('You were removed from this room by the host.');
+    };
+    socket.on('room:kicked', onKicked);
+    const onClosed = ({ message }) => {
+      forgetJoin();
+      setClosedMessage(message);
+      setTimeout(() => { window.location.href = '/'; }, 3000);
+    };
+    socket.on('room:closed', onClosed);
 
     // Task 41/52: Re-join on every successful connect after the first handshake
     // so the host re-offers a WebRTC stream. The join payload is replayed from
@@ -301,10 +330,9 @@ export default function Room() {
         initialConnectHandledRef.current = true;
         return; // initial connect — handled by auto-rejoin or manual join
       }
-      const { name, pin, gender } = joinInfoRef.current;
-      if (!name || !roomId) return; // not joined yet
-      addToast('🔄 Reconnected — re-establishing stream…');
-      socket.emit('room:join', { roomId, name, pin, gender });
+      if (!joinInfoRef.current.name) return; // not joined yet
+      addToast('🔄 Reconnected');
+      enterRoom();
     };
     socket.on('connect', handleConnect);
 
@@ -319,17 +347,25 @@ export default function Room() {
       socket.off('webrtc:answer', handleAnswer);
       socket.off('webrtc:ice',    handleIce);
       socket.off('webrtc:stream-end', handleStreamEnd);
-      socket.off('webrtc:stop', handleStreamEnd);
-      socket.off('room:closed');
-      socket.off('room:host-disconnected');
+      socket.off('room:promoted-to-host', onPromoted);
+      socket.off('room:demoted', onDemoted);
+      socket.off('room:user-left', onLeft);
+      socket.off('room:kicked', onKicked);
+      socket.off('room:closed', onClosed);
       socket.off('connect', handleConnect);
     };
-  }, [socket, handleOffer, handleAnswer, handleIce, addToast, roomId]);
+  }, [socket, handleOffer, handleAnswer, handleIce, closePeer, addToast, enterRoom, rememberJoin, forgetJoin]);
 
   // Room Join Events
   useEffect(() => {
     if (!socket) return;
-    const onJoined = ({ participants: p, isHost: h, hostId, hostOnlyControls: hoc }) => {
+    const onJoined = ({ participants: p, isHost: h, hostId, hostOnlyControls: hoc, hostToken, iceServers }) => {
+      setTurnServers(iceServers);
+      setSessionId(socket.id);
+      const firstEntry = phaseRef.current === 'joining';
+      rejoinTriesRef.current = 0;
+      if (h) rememberJoin({ isHost: true, hostToken });
+      else if (isSharingRef.current) shareEndedRef.current?.({ demoted: true }); // came back as a guest
       setParticipants(p);
       setHostId(hostId);
       setIsActualHost(h);
@@ -341,21 +377,33 @@ export default function Room() {
       setPhase('room');
       playJoinChime();
       // Task 55: Only fire confetti for host
-      if (h) fireRoomLaunchConfetti();
+      if (h && firstEntry) fireRoomLaunchConfetti();
     };
     const onError = ({ message }) => {
+      const info = joinInfoRef.current;
+      const notFound = /not found/i.test(message);
+      // Creating a room that is already open (a refresh raced the old tab): walk in instead
+      if (/already exists/i.test(message) && info.name) {
+        socket.emit('room:join', { roomId, name: info.name, pin: info.pin, gender: info.gender, hostToken: info.hostToken });
+        return;
+      }
+      // The server forgot the room (restart, or the host was alone when the line dropped)
+      if (notFound && info.hostToken) {
+        socket.emit('room:create', { roomId, name: info.name, pin: info.pin, gender: info.gender });
+        return;
+      }
+      if (notFound && phaseRef.current !== 'joining' && rejoinTriesRef.current < 5) {
+        rejoinTriesRef.current += 1;
+        if (rejoinTriesRef.current === 1) addToast('⏳ Waiting for the host to come back…');
+        setTimeout(enterRoom, 2000);
+        return;
+      }
+      if (/PIN/.test(message) || notFound) forgetJoin();
       setModalError(message);
       setModalLoading(false);
-      // Errors after joining are not shown in the modal — surface them as toasts.
-      // A room that no longer exists (e.g. host-only room deleted on a blip)
-      // is unrecoverable, so send the user back home.
       if (phaseRef.current !== 'joining') {
         addToast(`❌ ${message}`);
-        if (/not found/i.test(message)) {
-          setTimeout(() => {
-            window.location.href = '/';
-          }, 2500);
-        }
+        if (notFound) setClosedMessage('This room has ended.');
       }
     };
     socket.on('room:joined', onJoined);
@@ -364,7 +412,7 @@ export default function Room() {
       socket.off('room:joined', onJoined);
       socket.off('room:error',  onError);
     };
-  }, [socket, roomId, setParticipants, setHostId, setHostOnlyControls, playJoinChime, addToast]);
+  }, [socket, roomId, setParticipants, setHostId, setHostOnlyControls, playJoinChime, addToast, enterRoom, rememberJoin, forgetJoin]);
 
   // Media Session API
   useEffect(() => {
@@ -418,7 +466,9 @@ export default function Room() {
   const toggleFullscreen = useCallback(async () => {
     try {
       if (!document.fullscreenElement) {
-        await roomRef.current?.requestFullscreen();
+        // iPhone Safari can only make the video itself fullscreen
+        if (roomRef.current?.requestFullscreen) await roomRef.current.requestFullscreen();
+        else videoRef.current?.webkitEnterFullscreen?.();
       } else {
         await document.exitFullscreen();
       }
@@ -430,9 +480,8 @@ export default function Room() {
   // Keyboard Shortcuts
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      if (e.code === 'KeyF') toggleFullscreen();
-      if (e.code === 'Escape') {
+      if (isShortcut(e, 'KeyF')) toggleFullscreen();
+      if (isShortcut(e, 'Escape')) {
         if (shareModalOpen) setShareModalOpen(false);
         else if (isFullscreen) toggleFullscreen();
         else if (sidebarOpen) setSidebarOpen(false);
@@ -477,29 +526,36 @@ export default function Room() {
       setModalError('Not connected to server. Please wait or refresh.');
       return;
     }
-    // Persist credentials so a later reconnect can re-join the same room.
-    joinInfoRef.current = { name, pin: pin || '', gender: gender || 'neutral' };
-    // Save to sessionStorage for auto-rejoin on refresh
-    try {
-      sessionStorage.setItem(`room-session-${roomId}`, JSON.stringify({
-        name, pin: pin || '', gender: gender || 'neutral', isHost: intendedHost,
-      }));
-    } catch { /* quota exceeded — ignore */ }
+    rememberJoin({ name, pin: pin || '', gender: gender || 'neutral', isHost: intendedHost, hostToken: '' });
     setMyName(name);
     setModalLoading(true);
     setModalError(null);
-    if (intendedHost) {
-      socket.emit('room:create', { roomId, name, pin, gender });
-    } else {
-      socket.emit('room:join', { roomId, name, pin, gender });
-    }
-  }, [intendedHost, roomId, socket]);
+    enterRoom();
+  }, [intendedHost, socket, rememberJoin, enterRoom]);
 
   // Latest SFU state for async handlers (the Share click can land while the SFU is still connecting)
   const sfuStateRef = useRef({ active: false, pending: false });
   sfuStateRef.current = { active: isLiveKitActive, pending: phase === 'room' && !!myName && !isLiveKitActive && !lkError };
 
+  const isSharingRef = useRef(false);
+  isSharingRef.current = isSharing;
+  shareEndedRef.current = ({ demoted = false } = {}) => {
+    if (!isSharingRef.current) return;
+    isSharingRef.current = false;
+    stopScreenShare(); // P2P capture, if any
+    if (demoted) stopLiveKitScreenShare();
+    else socket?.emit('webrtc:stop', { roomId }); // viewers clear the last frame
+    setIsSharing(false);
+    setDrawModeActive(false);
+    setAudioOnly(false);
+    addToast('🛑 Screen sharing stopped');
+  };
+
   const handleShareScreen = useCallback(async (quality = '1080p') => {
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      addToast('📱 This browser cannot share a screen. Host from a computer; phones and tablets can watch.');
+      return;
+    }
     try {
       // If the SFU is still connecting, wait for it to settle: silently falling back to P2P here would skip the SFU
       // and its media E2EE for the whole session.
@@ -508,9 +564,9 @@ export default function Room() {
         for (let i = 0; i < 100 && sfuStateRef.current.pending; i++) await new Promise((r) => setTimeout(r, 150));
       }
       if (sfuStateRef.current.active) {
-        await startLiveKitScreenShare();
+        await startLiveKitScreenShare(quality);
         setIsSharing(true);
-        addToast('🖥 LiveKit HD Cinema Screen sharing started');
+        addToast('🖥 Screen sharing started');
       } else {
         await startScreenShare(quality);
         setIsSharing(true);
@@ -522,7 +578,7 @@ export default function Room() {
       setIsSharing(false);
       // Task 56: Show helpful message for permission denied
       if (err.name === 'NotAllowedError') {
-        addToast('🚫 Screen share blocked — please allow access in your browser settings.');
+        addToast('Screen share cancelled. Click Share Screen to pick a window or tab.');
       } else {
         addToast('❌ Could not start screen share: ' + err.message);
       }
@@ -530,50 +586,27 @@ export default function Room() {
   }, [startLiveKitScreenShare, startScreenShare, participants, sendOfferToViewer, addToast]);
 
   const handleStopShare = useCallback(() => {
-    if (isLiveKitActive) {
-      stopLiveKitScreenShare();
-    } else {
-      stopScreenShare();
-    }
-    // Notify viewers the stream has ended so they can clear it
-    socket?.emit('webrtc:stop', { roomId });
-    setIsSharing(false);
-    setDrawModeActive(false);
-    addToast('🛑 Screen sharing stopped');
-  }, [isLiveKitActive, stopLiveKitScreenShare, stopScreenShare, addToast, socket, roomId]);
+    if (lkLocalStream) stopLiveKitScreenShare(); // unpublishing reports back through onLocalShareEnded
+    else shareEndedRef.current?.();
+  }, [lkLocalStream, stopLiveKitScreenShare]);
 
   const handleToggleRecording = useCallback(() => {
-    if (isRecording) {
-      stopRecording();
-      return;
-    }
-    if (recordingStream) {
-      startRecording();
-    }
-  }, [isRecording, recordingStream, startRecording, stopRecording]);
+    if (isRecording) stopRecording();
+    else startRecording();
+  }, [isRecording, startRecording, stopRecording]);
 
   const handleReaction = useCallback((emoji) => {
     playReactionPop();
     socket?.emit('room:reaction', { roomId, emoji });
   }, [roomId, socket, playReactionPop]);
 
+  // Host: everyone stops receiving picture. Viewer: only their own player goes dark.
   const handleToggleAudioOnly = useCallback(() => {
     const next = !audioOnly;
-    if (next && localStream.current) {
-      localStream.current.getVideoTracks().forEach((t) => {
-        t.enabled = false;
-      });
-    } else if (!next) {
-      // Re-enable video tracks (user must re-share for new capture)
-      if (localStream.current) {
-        localStream.current.getVideoTracks().forEach((t) => {
-          t.enabled = true;
-        });
-      }
-    }
+    stream?.getVideoTracks().forEach((t) => { t.enabled = !next; });
     setAudioOnly(next);
-    addToast(next ? '🔇 Video disabled — audio-only mode' : '🎥 Video re-enabled');
-  }, [audioOnly, localStream, addToast]);
+    addToast(next ? '🎧 Audio only' : '🎥 Video back on');
+  }, [audioOnly, stream, addToast]);
 
   const handleQualityChange = useCallback((newQuality) => {
     setCurrentQuality(newQuality);
@@ -585,11 +618,21 @@ export default function Room() {
   }, [roomId, socket, playLeaveChime]);
 
   const handleTransferHost = useCallback((newHostId) => {
+    if (isSharingRef.current) socket?.emit('webrtc:stop', { roomId });
+    shareEndedRef.current?.({ demoted: true });
     socket?.emit('room:transfer-host', { roomId, newHostId });
-    stopScreenShare();
-    setIsSharing(false);
+    rememberJoin({ isHost: false, hostToken: '' });
     setIsActualHost(false);
-  }, [roomId, socket, stopScreenShare]);
+  }, [roomId, socket, rememberJoin]);
+
+  // Leaving on purpose: the host ends the room for everyone, a guest just goes
+  const handleLeave = useCallback(async () => {
+    forgetJoin();
+    if (isActualHost && socket) {
+      // Wait for the server: leaving straight away can drop the message and leave the room open
+      await socket.timeout(2000).emitWithAck('room:close', { roomId }).catch(() => {});
+    }
+  }, [isActualHost, socket, roomId, forgetJoin]);
 
   // Render
   if (!socket && phase === 'joining') {
@@ -606,12 +649,12 @@ export default function Room() {
         error={modalError}
         loading={modalLoading}
         showGoHome={isNotFound}
+        connected={connected}
       />
     );
   }
 
   const mySocketId = socket?.id;
-  const stream = lkRemoteStream || (isActualHost ? (livekitSelfStream || localStream.current) : remoteStream);
 
   return (
     <div
@@ -636,6 +679,9 @@ export default function Room() {
           onToggleSidebar={() => setSidebarOpen((o) => !o)}
           onOpenShare={() => setShareModalOpen(true)}
           isHost={isActualHost}
+          unread={unread}
+          streaming={!!stream}
+          onLeave={handleLeave}
         />
       )}
 
@@ -647,25 +693,21 @@ export default function Room() {
           <VideoPlayer
             stream={stream}
             isHost={isActualHost}
-            isSharing={isSharing}
+            audioOnly={audioOnly}
             videoRef={videoRef}
-          />
-
-          <CaptionsLayer stream={stream?.getAudioTracks().length ? stream : lkAudioStream} />
-
-          {/* Screen Annotation Drawing Canvas */}
-          <AnnotationCanvas
-            socket={socket}
-            isHost={isActualHost}
-            roomId={roomId}
-            active={drawModeActive}
-            onToggleActive={() => setDrawModeActive((d) => !d)}
-          />
-
-          {/* Overlays that sit over the video area */}
-          {!drawModeActive && (
+          >
+            <AnnotationCanvas
+              socket={socket}
+              isHost={isActualHost}
+              roomId={roomId}
+              active={drawModeActive}
+              onToggleActive={() => setDrawModeActive((d) => !d)}
+            />
             <CursorOverlay socket={socket} isHost={isActualHost} roomId={roomId} />
-          )}
+          </VideoPlayer>
+
+          {stream && <CaptionsLayer stream={stream} />}
+
           <ReactionOverlay socket={socket} />
 
           {/* Telemetry Diagnostics HUD */}
@@ -680,6 +722,7 @@ export default function Room() {
           <ControlBar
             isActualHost={isActualHost}
             isSharing={isSharing}
+            stream={stream}
             hostOnlyControls={hostOnlyControls}
             videoRef={videoRef}
             isFullscreen={isFullscreen}
@@ -740,6 +783,8 @@ export default function Room() {
             onTyping={emitTyping}
             typingUsers={typingUsers}
             isActualHost={isActualHost}
+            encrypted={!!roomKey}
+            onClose={() => setSidebarOpen(false)}
             onKick={handleKick}
             onTransferHost={handleTransferHost}
           />
@@ -771,13 +816,12 @@ export default function Room() {
         </div>
       )}
 
-      {/* Host Disconnected Overlay */}
-      {hostDisconnected && !isActualHost && (
+      {/* The room ended, or we were removed */}
+      {closedMessage && (
         <div className="host-disconnected-overlay" role="alert" aria-live="assertive">
           <div className="host-disconnected-card">
-            <div className="host-disconnected-icon">⚠️</div>
-            <h3>Host Disconnected</h3>
-            <p>The host has left the room. Waiting for reconnection…</p>
+            <h3>{closedMessage}</h3>
+            <a className="btn btn-primary" href="/">Back to home</a>
           </div>
         </div>
       )}

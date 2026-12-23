@@ -41,7 +41,7 @@
 | Feature | Route | Media transport | Notes |
 |---|---|---|---|
 | Watch Party | `/room/:roomId` | **LiveKit SFU** (host uploads once, SFU fans out) | Falls back to P2P WebRTC mesh if the token request or SFU connection fails |
-| Video Meet | `/meet/:meetId` | **P2P WebRTC mesh** (`useMeetRTC`) | Signaling via `meet:*` events; no LiveKit involved |
+| Video Meet | `/meet/:meetId` | **P2P WebRTC mesh** (`useMeetRTC`), or the SFU with `VITE_MEET_SFU=true` (`useMeetLiveKit`) | Signaling via `meet:*` events; the SFU path falls back to the mesh |
 
 **Watch Party flow**
 
@@ -52,7 +52,7 @@
 
 **Cinema audio.** `client/src/utils/audioPresets.js` defines `CINEMA_AUDIO_PRESET` (48 kHz stereo; echo cancellation, noise suppression and auto gain off) and a voice preset for Meet. `audioBooster.js` adds a Web Audio gain stage.
 
-**Meet.** Multi-tile grid (`MeetGrid`/`MeetTile`), active speaker detection (`useActiveSpeaker`), lobby with device preview (`MeetLobby`, `useMediaDevices`), in-call device switching (`MeetDeviceModal`), screen share, chat drawer, emoji reactions and hand raise.
+**Meet.** Multi-tile grid (`MeetGrid`), active speaker detection (`useActiveSpeaker`), lobby with device preview (`MeetLobby`, `useMediaDevices`), in-call device switching (`MeetDeviceModal`), screen share, chat drawer, emoji reactions and hand raise.
 
 ## 3. Signaling Server
 
@@ -65,6 +65,7 @@
 | `roomManager.js` | In-memory room and meet registries, PIN verification, TTL sweep, `socketToRoom` / `socketToMeet` O(1) reverse maps |
 | `rateLimiter.js` | Sliding-window / leaky-bucket limits (events, room creation, PIN attempts) |
 | `livekitToken.js` | LiveKit access-token minting |
+| `iceServers.js` | Short-lived TURN credentials, sent with `room:joined` / `meet:joined` |
 | `logger.js` | Pino structured JSON logging |
 
 **HTTP endpoints**
@@ -79,7 +80,7 @@
 
 | Group | Events |
 |---|---|
-| Rooms | `room:create`, `room:join`, `room:kick`, `room:transfer-host`, `room:host-only-toggle`, `room:reaction` |
+| Rooms | `room:create`, `room:join`, `room:kick`, `room:close` (host, acknowledged), `room:transfer-host`, `room:host-only-toggle`, `room:reaction` |
 | WebRTC relay | `webrtc:offer`, `webrtc:answer`, `webrtc:ice`, `webrtc:stop` (server broadcasts `webrtc:stream-end`) |
 | Playback sync | `sync:play`, `sync:pause`, `sync:seek` |
 | Annotation | `sync:pointer`, `sync:draw`, `sync:clear-draw` |
@@ -137,7 +138,7 @@ Handlers verify the sender is a member of the target room before relaying. The s
 | Full stack | `docker-compose.yml` | LiveKit (7880/7881/7882-udp), server (4000), client (3000) |
 | CI | `.github/workflows/ci.yml`, `codeql.yml` | Client and server tests on Node 18/20, client build, server smoke test |
 
-Environment variables are documented in [DEPLOYMENT.md](DEPLOYMENT.md) and the `.env.example` files. TURN is optional (`VITE_TURN_*`); without it production uses STUN only.
+Environment variables are documented in [DEPLOYMENT.md](DEPLOYMENT.md) and the `.env.example` files. TURN is optional (`TURN_URLS` + `TURN_SECRET` on the server); without it production uses STUN only.
 
 ## 10. Development Guide
 

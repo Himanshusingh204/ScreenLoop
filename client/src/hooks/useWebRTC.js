@@ -5,37 +5,33 @@ import { useRef, useCallback } from 'react';
 import { getIceServers } from '../utils/webrtcConfig';
 import { CINEMA_AUDIO_PRESET } from '../utils/audioPresets';
 
-function resolveIceServers() {
-  try {
-    return getIceServers();
-  } catch {
-    return {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-      ],
-    };
-  }
+/** Browsers negotiate Opus as low-bitrate mono unless the SDP asks for stereo: ask, so film sound survives. */
+export function stereoOpus(sdp) {
+  const pt = sdp.match(/a=rtpmap:(\d+) opus\/48000/i)?.[1];
+  if (!pt) return sdp;
+  return sdp.replace(new RegExp(`(a=fmtp:${pt} [^\\r\\n]*)`), '$1;stereo=1;sprop-stereo=1;maxaveragebitrate=256000');
 }
-
-const ICE_SERVERS = resolveIceServers();
+const withStereo = (d) => ({ type: d.type, sdp: stereoOpus(d.sdp) });
 
 // Video quality presets
 export const QUALITY_PRESETS = {
   '720p': {
     label: '720p HD',
+    maxBitrate: 3_000_000,
     width: { ideal: 1280, max: 1280 },
     height: { ideal: 720, max: 720 },
     frameRate: { ideal: 30, max: 30 },
   },
   '1080p': {
     label: '1080p FHD',
+    maxBitrate: 6_000_000,
     width: { ideal: 1920, max: 1920 },
     height: { ideal: 1080, max: 1080 },
     frameRate: { ideal: 30, max: 30 },
   },
   '1440p': {
     label: '1440p 2K',
+    maxBitrate: 10_000_000,
     width: { ideal: 2560, max: 2560 },
     height: { ideal: 1440, max: 1440 },
     frameRate: { ideal: 30, max: 30 },
@@ -55,6 +51,8 @@ const AUDIO_CONSTRAINTS = CINEMA_AUDIO_PRESET;
 export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
   const peers = useRef({});
   const localStream = useRef(null);
+  const qualityRef = useRef('1080p');
+  const sendOfferRef = useRef(null);
   const pendingIceCandidates = useRef({}); // targetId -> Array<RTCIceCandidateInit>
 
   // Helper to flush buffered ICE candidates once remoteDescription is set
@@ -80,7 +78,7 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
         peers.current[targetId].close();
       }
 
-      const peer = new RTCPeerConnection(ICE_SERVERS);
+      const peer = new RTCPeerConnection(getIceServers());
       // keep candidates that arrived before the offer
       pendingIceCandidates.current[targetId] ||= [];
 
@@ -93,8 +91,9 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
       peer.onconnectionstatechange = () => {
         console.debug(`[webrtc] Peer ${targetId} state: ${peer.connectionState}`);
         if (peer.connectionState === 'failed') {
-          console.warn('[webrtc] Connection failed. Restarting ICE…');
-          peer.restartIce();
+          // The host starts over with a fresh connection; the viewer answers whatever offer comes next
+          console.warn('[webrtc] Connection failed. Reconnecting…');
+          if (isHost && peers.current[targetId] === peer) sendOfferRef.current?.(targetId);
         }
       };
 
@@ -113,6 +112,13 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
     },
     [socket, isHost, onStream]
   );
+
+  // Someone left: drop their connection
+  const closePeer = useCallback((targetId) => {
+    peers.current[targetId]?.close();
+    delete peers.current[targetId];
+    delete pendingIceCandidates.current[targetId];
+  }, []);
 
   // Cleanup
   const stopScreenShare = useCallback(() => {
@@ -140,10 +146,11 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
         });
 
         localStream.current = stream;
+        qualityRef.current = quality;
 
         stream.getVideoTracks()[0].addEventListener('ended', () => {
-          if (onTrackEnded) onTrackEnded();
           stopScreenShare();
+          if (onTrackEnded) onTrackEnded();
         });
 
         const vt = stream.getVideoTracks()[0];
@@ -152,7 +159,7 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
 
         return stream;
       } catch (err) {
-        console.error('[webrtc] getDisplayMedia error:', err);
+        console.warn('[webrtc] getDisplayMedia:', err.name);
         throw err;
       }
     },
@@ -167,11 +174,15 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
       const peer = createPeer(viewerId);
 
       localStream.current.getTracks().forEach((track) => {
-        peer.addTrack(track, localStream.current);
+        const sender = peer.addTrack(track, localStream.current);
+        if (track.kind !== 'video') return;
+        const params = sender.getParameters();
+        params.encodings = [{ ...params.encodings?.[0], maxBitrate: QUALITY_PRESETS[qualityRef.current]?.maxBitrate }];
+        sender.setParameters(params).catch(() => {});
       });
 
       try {
-        const offer = await peer.createOffer();
+        const offer = withStereo(await peer.createOffer());
         await peer.setLocalDescription(offer);
         socket.emit('webrtc:offer', { targetId: viewerId, offer });
       } catch (err) {
@@ -181,6 +192,8 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
     [createPeer, socket]
   );
 
+  sendOfferRef.current = sendOfferToViewer;
+
   // Viewer: handle incoming offer
   const handleOffer = useCallback(
     async ({ fromId, offer }) => {
@@ -189,7 +202,7 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
         await peer.setRemoteDescription(new RTCSessionDescription(offer));
         await processPendingIce(fromId);
 
-        const answer = await peer.createAnswer();
+        const answer = withStereo(await peer.createAnswer());
         await peer.setLocalDescription(answer);
         socket.emit('webrtc:answer', { targetId: fromId, answer });
       } catch (err) {
@@ -241,5 +254,6 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
     handleAnswer,
     handleIce,
     stopScreenShare,
+    closePeer,
   };
 }

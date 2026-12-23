@@ -1,5 +1,5 @@
 // utils/index.js — Clean barrel exports for all utilities
-export { audioBooster } from './audioBooster';
+export { applyVolume } from './audioBooster';
 export { sfx } from './sfxSynth';
 export { generateRoomKey, encryptMessage, decryptMessage } from './crypto';
 export { sanitizeText, isValidRoomId } from './sanitizer';
@@ -9,5 +9,5 @@ export { generateRoomId, buildRoomLink } from './roomId';
 export { getRecentRooms, addRecentRoom, clearRecentRooms } from './recentRooms';
 export { fireRoomLaunchConfetti, fireReactionPop } from './confetti';
 export { withViewTransition } from './viewTransition';
-export { getIceServers, ICE_SERVERS } from './webrtcConfig';
+export { getIceServers, setTurnServers } from './webrtcConfig';
 export { CINEMA_AUDIO_PRESET, VOICE_AUDIO_PRESET } from './audioPresets';

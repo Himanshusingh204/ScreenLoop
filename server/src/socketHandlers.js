@@ -23,7 +23,8 @@ const {
   getMeetParticipants,
 } = require('./roomManager');
 
-const { generateLiveKitToken, LIVEKIT_URL } = require('./livekitToken');
+const { generateLiveKitToken } = require('./livekitToken');
+const { iceServersFor } = require('./iceServers');
 const { tokenRequests } = require('./metrics');
 const lkAdmin = require('./livekitAdmin');
 
@@ -58,20 +59,15 @@ function trackChatMessage(msgId, socketId, roomId) {
   }
 }
 
-function canDeleteMessage(room, socketId, msgId, clientTimestamp) {
+function canDeleteMessage(room, socketId, msgId) {
   const isHost = room.hostId === socketId;
   const owner = chatOwnership.get(msgId);
   if (owner && owner.roomId === room.id) {
     if (isHost) return true;
     return owner.socketId === socketId && Date.now() - owner.timestamp < CHAT_EDIT_WINDOW_MS;
   }
-  // Fallback for messages sent before a server restart (no ownership record):
-  // preserve old behavior so in-flight messages don't break during deploy.
-  if (!owner) {
-    if (isHost) return true;
-    return Date.now() - Number(clientTimestamp) < CHAT_EDIT_WINDOW_MS;
-  }
-  return false;
+  // No ownership record (server restart or swept): only the host may delete, a guest's claim is unverifiable.
+  return !owner && isHost;
 }
 
 function canEditMessage(room, socketId, msgId) {
@@ -82,6 +78,11 @@ function canEditMessage(room, socketId, msgId) {
   // Unknown msgId: deny (old code allowed anyone to edit anything — insecure).
   return false;
 }
+
+// 500 typed characters become up to ~2038 once encrypted (UTF-8 + IV + tag, base64url)
+const MAX_CHAT_CHARS = 500;
+const MAX_CHAT_CIPHER_CHARS = 2048;
+const chatTooLong = (text, enc) => text.length > (enc === true ? MAX_CHAT_CIPHER_CHARS : MAX_CHAT_CHARS);
 
 // Signaling payload size caps (prevent signaling-channel abuse)
 const MAX_SDP_CHARS = 16000;
@@ -95,6 +96,8 @@ function payloadSize(value) {
     return MAX_SDP_CHARS + 1;
   }
 }
+
+const MAX_EVENTS_PER_SECOND = 300;
 
 // Sync / annotation payload validation
 // Shapes match client/src: media times are seconds; pointer and stroke
@@ -145,6 +148,18 @@ function roomBindingOk(socket, id) {
   return q === id;
 }
 
+// Same, but only for the room's host.
+function requireHost(socket, roomId) {
+  const m = requireRoomMember(socket, roomId);
+  return m && m.room.hostId === socket.id ? m : null;
+}
+
+// Playback sync: everyone by default, only the host once host-only controls are on.
+function requirePlaybackControl(socket, roomId) {
+  const m = requireRoomMember(socket, roomId);
+  return m && (!m.room.hostOnlyControls || m.room.hostId === socket.id) ? m : null;
+}
+
 function requireMeetMember(socket) {
   const meetId = socket.data?.meetId;
   if (!meetId) return null;
@@ -153,6 +168,9 @@ function requireMeetMember(socket) {
   if (!meet || !participant) return null;
   return { meetId, meet, participant };
 }
+
+const BAD_LINK = 'Room not found: this link is not valid.';
+const isValidId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,20}$/.test(id);
 
 /**
  * Register all socket event handlers for a connected client.
@@ -175,11 +193,26 @@ function registerHandlers(socket, io) {
       }
     });
 
+  // Watching a film sends no events for hours; the transport heartbeat proves the socket is still there.
+  socket.conn?.on?.('heartbeat', () => {
+    if (socket.data?.roomId) touchRoom(socket.data.roomId);
+    if (socket.data?.meetId) touchMeet(socket.data.meetId);
+  });
+
   // Phase 2: idle-activity middleware — any inbound event refreshes the
   // room/meet TTL clock so active sessions are never swept mid-stream.
   // Guarded for unit-test fake sockets (which lack .use).
   if (typeof socket.use === 'function') {
+    let windowStart = 0;
+    let eventCount = 0;
     socket.use(([event], next) => {
+      // Flood cap for relayed events that have no limiter of their own (drawing peaks at ~125/s)
+      const now = Date.now();
+      if (now - windowStart > 1000) {
+        windowStart = now;
+        eventCount = 0;
+      }
+      if (++eventCount > MAX_EVENTS_PER_SECOND) return;
       try {
         if (socket.data?.roomId && event !== 'room:create' && event !== 'room:join') {
           touchRoom(socket.data.roomId);
@@ -198,7 +231,7 @@ function registerHandlers(socket, io) {
   socket.on('room:create', ({ roomId, name, pin, gender }) => {
     try {
       // Task 44: Validate roomId format — no special characters
-      if (!roomId || typeof roomId !== 'string' || !/^[A-Za-z0-9_-]{1,20}$/.test(roomId)) return;
+      if (!isValidId(roomId)) return void socket.emit('room:error', { message: BAD_LINK });
       if (!name || typeof name !== 'string' || name.length > 30) return;
       if (pin && (typeof pin !== 'string' || pin.length > 20)) return;
       // A socket in a room must leave first, or its old membership leaks
@@ -225,10 +258,12 @@ function registerHandlers(socket, io) {
       socket.data.joinedAt = Date.now();
 
       socket.emit('room:joined', {
+        iceServers: iceServersFor(socket.id),
         roomId,
         participants: getParticipants(roomId),
         isHost: true,
         hostId: room.hostId,
+        hostToken: room.hostToken, // lets this host take the room back after a refresh or a dropped connection
         // Task 42: include hostOnlyControls so client has correct state
         hostOnlyControls: room.hostOnlyControls || false,
       });
@@ -244,16 +279,16 @@ function registerHandlers(socket, io) {
   });
 
   // Room: Join
-  socket.on('room:join', ({ roomId, name, pin, gender }) => {
+  socket.on('room:join', ({ roomId, name, pin, gender, hostToken }) => {
     try {
       // Task 44: Validate roomId format
-      if (!roomId || typeof roomId !== 'string' || !/^[A-Za-z0-9_-]{1,20}$/.test(roomId)) return;
+      if (!isValidId(roomId)) return void socket.emit('room:error', { message: BAD_LINK });
       if (!name || typeof name !== 'string' || name.length > 30) return;
       if (pin && (typeof pin !== 'string' || pin.length > 20)) return;
       if (socket.data.roomId) return;
       if (!roomBindingOk(socket, roomId)) return;
 
-      if (!checkPinBruteForce(socket)) {
+      if (!checkPinBruteForce(socket, roomId)) {
         socket.emit('room:error', {
           message: 'Too many failed PIN attempts. Try again in 5 minutes.',
         });
@@ -273,10 +308,10 @@ function registerHandlers(socket, io) {
       try {
         // Task 40: Pass gender through (normalized in roomManager)
         joinRoom(roomId, socket.id, name, pin, gender);
-        resetFailedPin(socket);
+        if (room.hasPin) resetFailedPin(socket, roomId);
       } catch (e) {
         if (e.message === 'Incorrect PIN') {
-          recordFailedPin(socket);
+          recordFailedPin(socket, roomId);
         } else if (e.message === 'Room is full') {
           // Task 53: Improve "room full" error with count info
           throw new Error(
@@ -291,11 +326,22 @@ function registerHandlers(socket, io) {
       socket.data.role = 'viewer';
       socket.data.joinedAt = Date.now();
 
+      // The original host returning: hand the room back
+      const oldHostId = room.hostId;
+      const reclaimed =
+        typeof hostToken === 'string' && hostToken === room.hostToken && transferHost(roomId, oldHostId, socket.id);
+      if (reclaimed) {
+        socket.data.role = 'host';
+        io.to(oldHostId).emit('room:demoted', { message: 'The original host is back.' });
+      }
+
       socket.emit('room:joined', {
+        iceServers: iceServersFor(socket.id),
         roomId,
         participants: getParticipants(roomId),
-        isHost: false,
+        isHost: reclaimed,
         hostId: room.hostId,
+        ...(reclaimed ? { hostToken: room.hostToken } : {}),
         // Task 42: include current hostOnlyControls state for late joiners
         hostOnlyControls: room.hostOnlyControls || false,
       });
@@ -333,6 +379,7 @@ function registerHandlers(socket, io) {
     // Validate target is in the same room (prevent cross-room signaling)
     const targetRoom = getRoom(socket.data.roomId);
     if (!targetRoom || !targetRoom.participants.has(socket.id) || !targetRoom.participants.has(targetId)) return;
+    if (targetRoom.hostId !== socket.id) return; // only the host streams: a guest must not replace the picture
 
     io.to(targetId).emit('webrtc:offer', {
       fromId: socket.id,
@@ -368,15 +415,31 @@ function registerHandlers(socket, io) {
 
   // WebRTC: Stop Stream (host ended the share)
   socket.on('webrtc:stop', ({ roomId }) => {
-    const m = requireRoomMember(socket, roomId);
-    if (!m) return;
+    if (!requireHost(socket, roomId)) return;
     io.to(roomId).emit('webrtc:stream-end', { roomId });
+  });
+
+  // Host ends the room for everyone
+  socket.on('room:close', ({ roomId }, ack) => {
+    const m = requireHost(socket, roomId);
+    if (!m) return;
+    socket.to(roomId).emit('room:closed', { message: 'The host has ended the room.' });
+    for (const id of [...m.room.participants.keys()]) {
+      leaveRoom(roomId, id);
+      lkAdmin.removeParticipant(`w:${roomId}`, id);
+      const s = io.sockets.sockets.get(id);
+      s?.leave(roomId);
+      if (s?.data) s.data.roomId = null;
+    }
+    socket.data.roomId = null;
+    // The host leaves only after this: Socket.IO drops an event that is followed at once by a disconnect
+    if (typeof ack === 'function') ack();
   });
 
   // Sync: Play
   // Phase 2: server-side name (never trust client-sent "name").
   socket.on('sync:play', ({ roomId, currentTime }) => {
-    const m = requireRoomMember(socket, roomId);
+    const m = requirePlaybackControl(socket, roomId);
     if (!m) return;
     if (currentTime !== undefined && !isMediaTime(currentTime)) return;
     socket.to(roomId).emit('sync:play', { name: m.participant.name, currentTime });
@@ -384,7 +447,7 @@ function registerHandlers(socket, io) {
 
   // Sync: Pause
   socket.on('sync:pause', ({ roomId, currentTime }) => {
-    const m = requireRoomMember(socket, roomId);
+    const m = requirePlaybackControl(socket, roomId);
     if (!m) return;
     if (currentTime !== undefined && !isMediaTime(currentTime)) return;
     socket.to(roomId).emit('sync:pause', { name: m.participant.name, currentTime });
@@ -392,7 +455,7 @@ function registerHandlers(socket, io) {
 
   // Sync: Seek
   socket.on('sync:seek', ({ roomId, time }) => {
-    const m = requireRoomMember(socket, roomId);
+    const m = requirePlaybackControl(socket, roomId);
     if (!m) return;
     if (!isMediaTime(time)) return;
     socket.to(roomId).emit('sync:seek', { name: m.participant.name, time });
@@ -411,7 +474,7 @@ function registerHandlers(socket, io) {
     const m = requireRoomMember(socket, roomId);
     if (!m) return;
     if (!checkSpam(socket)) return;
-    if (!text || typeof text !== 'string' || text.length > 500) return;
+    if (!text || typeof text !== 'string' || chatTooLong(text, enc)) return;
     if (enc !== undefined && typeof enc !== 'boolean') return;
 
     const msgId = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
@@ -437,7 +500,7 @@ function registerHandlers(socket, io) {
     if (!m || !msgId || !msgTimestamp) return;
     const { room, participant } = m;
 
-    if (!canDeleteMessage(room, socket.id, msgId, msgTimestamp)) return;
+    if (!canDeleteMessage(room, socket.id, msgId)) return;
 
     chatOwnership.delete(msgId);
     io.to(roomId).emit('chat:deleted', { msgId, deletedBy: participant.name });
@@ -448,7 +511,7 @@ function registerHandlers(socket, io) {
   // Phase 2: `enc` flag passes through so receivers know to decrypt.
   socket.on('chat:edit', ({ roomId, msgId, msgTimestamp, newText, enc }) => {
     const m = requireRoomMember(socket, roomId);
-    if (!m || !msgId || !msgTimestamp || !newText || typeof newText !== 'string' || newText.length > 500)
+    if (!m || !msgId || !msgTimestamp || !newText || typeof newText !== 'string' || chatTooLong(newText, enc))
       return;
     if (enc !== undefined && typeof enc !== 'boolean') return;
 
@@ -496,18 +559,18 @@ function registerHandlers(socket, io) {
   });
 
   socket.on('sync:pointer', ({ roomId, x, y }) => {
-    if (!requireRoomMember(socket, roomId)) return;
+    if (!requireHost(socket, roomId)) return;
     if (!isPointerCoord(x) || !isPointerCoord(y)) return;
     socket.to(roomId).emit('sync:pointer', { x, y });
   });
 
   socket.on('sync:draw', ({ roomId, stroke }) => {
-    if (!requireRoomMember(socket, roomId) || !isValidStroke(stroke)) return;
+    if (!requireHost(socket, roomId) || !isValidStroke(stroke)) return;
     socket.to(roomId).emit('sync:draw', { stroke });
   });
 
   socket.on('sync:clear-draw', ({ roomId }) => {
-    if (!requireRoomMember(socket, roomId)) return;
+    if (!requireHost(socket, roomId)) return;
     socket.to(roomId).emit('sync:clear-draw');
   });
 
@@ -564,6 +627,8 @@ function registerHandlers(socket, io) {
     const fail = (error) => ack({ error });
     try {
       const { kind, roomId } = req || {};
+      // Not configured: say so at once, so browsers go straight to peer-to-peer
+      if (!process.env.LIVEKIT_URL) return fail('Media server not configured');
       if (typeof roomId !== 'string' || (kind !== 'watch' && kind !== 'meet')) return fail('Invalid request');
       if (!checkSpam(socket)) return fail('Too many requests');
       let name;
@@ -593,7 +658,7 @@ function registerHandlers(socket, io) {
         metadata,
       });
       tokenRequests.inc();
-      ack({ token, url: process.env.LIVEKIT_URL || LIVEKIT_URL });
+      ack({ token, url: process.env.LIVEKIT_URL });
     } catch (err) {
       logger.error({ err: err.message }, 'Failed to mint LiveKit token');
       fail('Failed to mint access token');
@@ -626,9 +691,13 @@ function registerHandlers(socket, io) {
   socket.on('room:transfer-host', ({ roomId, newHostId }) => {
     if (!requireRoomMember(socket, roomId)) return;
     if (transferHost(roomId, socket.id, newHostId)) {
+      // A deliberate hand-over: the old host's token must no longer reclaim the room
+      const room = getRoom(roomId);
+      room.hostToken = crypto.randomUUID();
       io.to(roomId).emit('room:participants-updated', getParticipants(roomId));
       io.to(newHostId).emit('room:promoted-to-host', {
         message: 'You have been made the new host!',
+        hostToken: room.hostToken,
       });
     }
   });
@@ -636,7 +705,7 @@ function registerHandlers(socket, io) {
   // Meet: Join
   socket.on('meet:join', ({ meetId, name, gender, micOn, cameraOn }) => {
     try {
-      if (!meetId || typeof meetId !== 'string' || !/^[A-Za-z0-9_-]{1,20}$/.test(meetId)) return;
+      if (!isValidId(meetId)) return void socket.emit('room:error', { message: BAD_LINK });
       if (!name || typeof name !== 'string' || name.length > 30) return;
       if (socket.data.meetId) return;
       if (!roomBindingOk(socket, meetId)) return;
@@ -652,6 +721,7 @@ function registerHandlers(socket, io) {
         socket.join(meetRoom(meetId));
         socket.data.meetId = meetId;
         socket.emit('meet:joined', {
+          iceServers: iceServersFor(socket.id),
           meetId,
           participants: getMeetParticipants(meetId),
           isHost: true,
@@ -663,6 +733,7 @@ function registerHandlers(socket, io) {
         socket.data.meetId = meetId;
 
         socket.emit('meet:joined', {
+          iceServers: iceServersFor(socket.id),
           meetId,
           participants: getMeetParticipants(meetId),
           isHost: false,
@@ -768,7 +839,7 @@ function registerHandlers(socket, io) {
 
     if (result?.meetClosed) {
       io.to(meetRoom(meetId)).emit('meet:closed', { message: 'Meeting ended.' });
-      const sockets = io.sockets.adapter.rooms.get(meetId);
+      const sockets = io.sockets.adapter.rooms.get(meetRoom(meetId));
       if (sockets) {
         for (const sid of sockets) {
           const s = io.sockets.sockets.get(sid);
@@ -797,7 +868,7 @@ function registerHandlers(socket, io) {
 
         if (meetResult?.meetClosed) {
           io.to(meetRoom(meetId)).emit('meet:closed', { message: 'Meeting ended.' });
-          const meetSockets = io.sockets.adapter.rooms.get(meetId);
+          const meetSockets = io.sockets.adapter.rooms.get(meetRoom(meetId));
           if (meetSockets) {
             for (const sid of meetSockets) {
               const s = io.sockets.sockets.get(sid);

@@ -4,14 +4,14 @@ import { ParticipantList } from './ParticipantList';
 import { formatChatTime } from '../utils/formatTime';
 import { linkifyText } from '../utils/linkify';
 import { filterMessages } from '../utils/chatFilter';
-import { Users, ChatTeardropText, LockSimple, PaperPlaneRight, CopySimple, Check, MagnifyingGlass, Smiley, Trash, PencilSimple } from './icons';
+import { Users, ChatTeardropText, LockSimple, PaperPlaneRight, CopySimple, Check, MagnifyingGlass, Smiley, Trash, PencilSimple, X } from './icons';
 
 const QUICK_EMOJIS = ['👍', '❤️', '🔥', '😂', '🍿', '🎉'];
 const EMOJI_PANEL = [
   '😀', '😂', '🤣', '😊', '😍', '🥰', '😎', '🤔',
   '👍', '👎', '❤️', '🔥', '⭐', '💯', '🎉', '🥳',
   '🍿', '🎬', '🎵', '👀', '💀', '😭', '🙌', '✨',
-  '👀', '🫡', '💪', '🤝', '🫠', '💜', '🧠', '🕊️',
+  '🫡', '💪', '🤝', '🫠', '💜', '🧠', '🕊️',
 ];
 
 /**
@@ -22,6 +22,8 @@ const EMOJI_PANEL = [
  * @param {Array} props.messages
  * @param {Function} props.onSendMessage
  * @param {boolean} props.isActualHost
+ * @param {boolean} props.encrypted — this tab has the room key
+ * @param {Function} props.onClose
  * @param {Function} props.onKick
  * @param {Function} props.onTransferHost
  */
@@ -36,6 +38,8 @@ export function ChatSidebar({
   onTyping,
   typingUsers: typingUsersProp,
   isActualHost,
+  encrypted,
+  onClose,
   onKick,
   onTransferHost,
 }) {
@@ -173,6 +177,9 @@ export function ChatSidebar({
             <span className="chat-unread-badge">{unreadCount}</span>
           )}
         </button>
+        <button type="button" className="sidebar-close" onClick={onClose} aria-label="Close chat and people">
+          <X size={18} />
+        </button>
       </div>
 
       {/* People tab */}
@@ -191,9 +198,15 @@ export function ChatSidebar({
       {/* Chat tab */}
       {tab === 'chat' && (
         <div id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" className="flex flex-col flex-1 min-h-0">
-          <div className="chat-e2ee-banner">
-            <LockSimple size={14} /> <span>Encrypted (AES-256-GCM)</span>
-          </div>
+          {encrypted ? (
+            <div className="chat-e2ee-banner">
+              <LockSimple size={14} /> <span>End-to-end encrypted</span>
+            </div>
+          ) : (
+            <div className="chat-e2ee-banner not-encrypted" role="note">
+              Not encrypted: your link is missing its key. Ask the host for the full invite link.
+            </div>
+          )}
 
           {/* Search bar */}
           <div className="chat-search-bar">
@@ -382,8 +395,8 @@ export function ChatSidebar({
               id="chat-input"
               ref={textareaRef}
               className="chat-input"
-              placeholder="Send an encrypted message…"
-              aria-label="Encrypted chat message input"
+              placeholder="Send a message…"
+              aria-label="Chat message"
               value={draft}
               onChange={handleDraftChange}
               onKeyDown={onKeyDown}
@@ -396,7 +409,7 @@ export function ChatSidebar({
               className="ctrl-btn chat-send-btn"
               onClick={sendMessage}
               disabled={!draft.trim()}
-              title="Send encrypted message"
+              title="Send message"
               aria-label="Send message"
             >
               <PaperPlaneRight size={20} />

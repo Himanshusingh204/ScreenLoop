@@ -53,15 +53,14 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
       let enc = false;
       if (roomKey) {
         const encrypted = await encryptMessage(payload, roomKey);
-        if (encrypted) {
-          payload = encrypted;
-          enc = true;
-        }
+        if (!encrypted) return addToast('❌ Message not sent: it could not be encrypted.'); // never fall back to plain text
+        payload = encrypted;
+        enc = true;
       }
 
       socket.emit('chat:message', { roomId, name: myName, text: payload, enc });
     },
-    [socket, roomId, myName, roomKey]
+    [socket, roomId, myName, roomKey, addToast]
   );
 
   // Delete a chat message
@@ -81,14 +80,13 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
       let enc = false;
       if (roomKey) {
         const encrypted = await encryptMessage(payload, roomKey);
-        if (encrypted) {
-          payload = encrypted;
-          enc = true;
-        }
+        if (!encrypted) return addToast('❌ Edit not saved: it could not be encrypted.');
+        payload = encrypted;
+        enc = true;
       }
       socket.emit('chat:edit', { roomId, msgId, msgTimestamp, newText: payload, enc });
     },
-    [socket, roomId, roomKey]
+    [socket, roomId, roomKey, addToast]
   );
 
   // Typing indicator
@@ -221,13 +219,6 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
       addToast(`👑 ${message}`);
     };
 
-    const onKicked = () => {
-      addToast('🚫 You have been kicked from the room by the host.');
-      setTimeout(() => {
-        window.location.href = '/';
-      }, 1500);
-    };
-
     const onParticipantsUpdated = (p) => {
       setParticipants(p);
     };
@@ -249,7 +240,6 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
     socket.on('room:host-only-changed', onHostOnlyChanged);
     socket.on('room:promoted-to-host', onPromotedToHost);
     socket.on('room:participants-updated', onParticipantsUpdated);
-    socket.on('room:kicked', onKicked);
     socket.on('webrtc:initiate', onInitiate);
 
     return () => {
@@ -265,7 +255,6 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
       socket.off('room:host-only-changed', onHostOnlyChanged);
       socket.off('room:promoted-to-host', onPromotedToHost);
       socket.off('room:participants-updated', onParticipantsUpdated);
-      socket.off('room:kicked', onKicked);
       socket.off('webrtc:initiate', onInitiate);
     };
   }, [socket, addToast, onInitiateOffer, roomKey]);

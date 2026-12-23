@@ -32,7 +32,11 @@ export default function MeetLanding() {
 
     // Extract meetId if full URL was pasted
     if (input.includes('/meet/')) {
-      input = input.split('/meet/')[1].split(/[?#]/)[0];
+      input = input.split('/meet/')[1].split(/[?#/]/)[0];
+    }
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(input)) {
+      setError('That does not look like a meeting link or code.');
+      return;
     }
 
     withViewTransition(() => {
@@ -168,10 +172,10 @@ export default function MeetLanding() {
                     <input
                       type="text"
                       className="input"
-                      placeholder="e.g. k9x2-pq4m"
+                      placeholder="Paste a link or code"
                       value={code}
                       onChange={(e) => setCode(e.target.value)}
-                      maxLength={60}
+                      maxLength={300}
                       aria-label="Meeting code or link"
                       style={{ flex: 1, padding: '10px 14px' }}
                     />
@@ -222,7 +226,7 @@ export default function MeetLanding() {
               </div>
               <h4 style={{ fontWeight: 600, marginBottom: '6px' }}>Screen Sharing</h4>
               <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Share tabs, documents, or your entire screen with system audio in crisp high definition.
+                Share a tab, a document, or your entire screen. For films with sound, use a watch room.
               </p>
             </motion.div>
 

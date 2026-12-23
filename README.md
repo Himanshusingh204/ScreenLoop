@@ -107,7 +107,7 @@ Details: [Threat model](docs/THREAT_MODEL.md) · [System design](docs/SYSTEM_DES
 ### 🔒 Privacy & Cryptographic Security
 - **In-Browser AES-256-GCM**: Every message is encrypted and decrypted on the client using `window.crypto.subtle`.
 - **RFC 3986 URL Hash Isolation**: The cryptographic room key resides in the URL `#hash` fragment and is never sent to the signaling server in HTTP requests.
-- **Optional Room PIN Protection**: Salted/hashed PIN protection prevents unauthorized room entry.
+- **Optional Room PIN Protection**: Hashed PIN protection with a lockout prevents unauthorized room entry.
 - **Strict Content-Security-Policy**: Hardened headers prevent XSS, clickjacking, and unauthorized origin framing.
 
 - **Media-frame E2EE (watch rooms)**: with the full link (`#key`), the SFU forwards ciphertext; the key rotates when the host removes someone.
@@ -236,7 +236,7 @@ Copy `client/.env.example` and `server/.env.example` to `.env` files. Main varia
 | :--- | :--- | :--- |
 | `VITE_SERVER_URL` | Base URL of the signaling/token server | `http://localhost:4000` |
 | `VITE_LIVEKIT_URL` | LiveKit WebSocket URL (optional) | unset |
-| `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` | Optional TURN relay for strict NATs | unset |
+| `VITE_TURN_URLS`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` | Static TURN credentials (public in the bundle; prefer `TURN_SECRET` on the server) | unset |
 
 #### Server (`server/.env`)
 | Variable | Description | Default (Dev) |
@@ -249,7 +249,8 @@ Copy `client/.env.example` and `server/.env.example` to `.env` files. Main varia
 | `LIVEKIT_API_URL` | How the server reaches LiveKit internally (when `LIVEKIT_URL` is the browser-facing URL) | falls back to `LIVEKIT_URL` |
 | `REDIS_URL` | Enables the Socket.IO Redis adapter (multi-node). Requires an LB hashing on `?room=` | unset (single node) |
 | `TRUST_PROXY` | `true` only behind your own proxy that overwrites `X-Forwarded-For` | unset |
-| `MAX_IP_CONNECTIONS`, `SPAM_MAX_EVENTS` | Per-IP limits (raise behind a shared NAT/LB) | `5`, `20` |
+| `MAX_IP_CONNECTIONS`, `SPAM_MAX_EVENTS` | Per-IP limits (raise behind a shared NAT/LB) | `50`, `20` |
+| `TURN_URLS`, `TURN_SECRET` | coturn relay for strict NATs; browsers receive a credential that expires after 12 hours | unset |
 | `METRICS_TOKEN` | Require `Authorization: Bearer` on `/metrics` | unset (open) |
 
 Client build flag: `VITE_MEET_SFU=true` runs Video Meet on LiveKit (mesh fallback on failure).

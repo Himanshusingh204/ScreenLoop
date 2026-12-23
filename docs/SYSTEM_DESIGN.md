@@ -16,6 +16,18 @@ Signaling ──admin API──▶ LiveKit (kick/remove)         Browser ──�
 - **Media never touches signaling.** Watch rooms: host uploads once to the SFU (simulcast/dynacast), E2EE frames. Meet: SFU when `VITE_MEET_SFU=true`, mesh fallback.
 - **AI runs at the edge (the viewer's device)**, so cost per user is zero and audio stays private.
 
+## Networking
+| Path | Protocol / port | Notes |
+|---|---|---|
+| Signaling | WSS 443 (WebSocket first, long-polling fallback) | Heartbeats keep silent rooms alive; the client re-joins by itself and a host reclaims the room with a secret token |
+| Media, normal | WebRTC over UDP to the SFU (7882) | Congestion control and simulcast pick the picture size per viewer |
+| Media, UDP blocked | WebRTC over TCP to the SFU (7881) | For networks that allow TCP but not UDP, put LiveKit's TURN/TLS on 443 |
+| Media, no SFU | Peer to peer: STUN first, then TURN | `TURN_URLS` + `TURN_SECRET`: HMAC credential per socket, valid 12 h, sent only after the PIN check |
+
+- **Identity follows the connection.** The media identity is the socket id, so a client asks for a media token only after the server confirms the join, and asks again when a dropped connection returns with a new id. A watch-room host keeps the old media session, because replacing it would end the share.
+- **Leaving is acknowledged.** Socket.IO discards an event that is followed at once by a disconnect, so "Stop Room" waits for the server's reply (2 s at most).
+- **Docker Desktop is not a media benchmark.** Its UDP relay added 200-860 ms here and froze video; the same build over TCP ran at 1 ms and a steady 30 fps.
+
 ## Capacity (estimates; only the first row is measured)
 | Quantity | Number | Basis |
 |---|---|---|
@@ -32,6 +44,7 @@ Conclusion: scale signaling with commodity nodes; the cost and engineering limit
 | Signaling node dies | Its rooms end; clients auto-reconnect and recreate/rejoin (LB rehashes). Accepted: rooms are ephemeral. |
 | Redis down | Node keeps serving local sockets; cross-node relay resumes on reconnect. |
 | SFU down | Watch: P2P fallback with a toast (and the E2EE indicator is cleared). Meet: automatic mesh fallback; verified live. |
+| Host refreshes or drops | The next person becomes host; the original host takes the room back on return, unless they handed it over. |
 | Host changes | LiveKit reconnects with a new token (new publish rights) and the latest rotated key, never the original fragment key. |
 | Share clicked before SFU ready | Waits (up to 15 s) instead of silently choosing P2P. |
 | Hostile client | Rate limits, caps, size limits, server-side authz; see `THREAT_MODEL.md`. |

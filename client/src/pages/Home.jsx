@@ -63,15 +63,15 @@ export default function Home() {
       let targetPath = '';
       if (input.startsWith('http://') || input.startsWith('https://')) {
         const parsed = new URL(input);
-        targetPath = parsed.pathname + parsed.hash;
+        targetPath = parsed.pathname + parsed.hash; // path only: a pasted link never leaves this site
       } else if (input.startsWith('/room/')) {
         targetPath = input;
       } else {
         targetPath = `/room/${input}`;
       }
 
-      if (!targetPath.includes('/room/')) {
-        setError('Invalid Screenloop room URL format.');
+      if (!/^\/(room|meet)\/[A-Za-z0-9_-]{1,20}\/?(#.*)?$/.test(targetPath)) {
+        setError('That does not look like a Screenloop link or room code.');
         return;
       }
 
@@ -98,11 +98,11 @@ export default function Home() {
     },
     {
       q: 'Will my friends hear audio from Netflix, YouTube, or VLC?',
-      a: 'Yes! When prompted by your browser to choose a window or tab, ensure "Share system audio" is checked. Screenloop is tuned with 48kHz uncompressed audio specifically for movies.',
+      a: 'Yes! When prompted by your browser to choose a window or tab, tick "Share audio". Sound is sent as 48 kHz stereo without the voice filters that spoil films. Some streaming services black out their picture when a screen is shared.',
     },
     {
       q: 'Is there any time limit or participant limit?',
-      a: 'No time limits. For optimal performance on standard home internet connections, rooms support up to 10 viewers in crisp HD.',
+      a: 'No time limits. For optimal performance on standard home internet connections, rooms hold up to 10 people.',
     },
   ];
 
@@ -458,6 +458,7 @@ export default function Home() {
         <motion.div className="shortcuts-grid" variants={staggerContainer} initial="hidden" whileInView="visible" viewport={{ once: true }}>
           <motion.div className="shortcut-item" variants={fadeInUp}><kbd>M</kbd> <span>Toggle Mute / Unmute</span></motion.div>
           <motion.div className="shortcut-item" variants={fadeInUp}><kbd>F</kbd> <span>Toggle Cinema Fullscreen</span></motion.div>
+          <motion.div className="shortcut-item" variants={fadeInUp}><kbd>P</kbd> <span>Picture in Picture</span></motion.div>
           <motion.div className="shortcut-item" variants={fadeInUp}><kbd>Esc</kbd> <span>Exit Fullscreen / Overlays</span></motion.div>
         </motion.div>
       </section>

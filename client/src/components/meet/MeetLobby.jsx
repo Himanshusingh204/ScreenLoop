@@ -5,7 +5,6 @@ import { Microphone, MicrophoneSlash, VideoCamera } from '../icons';
 export default function MeetLobby({
   meetId,
   name: initialName,
-  gender: initialGender,
   devices,
   localStream,
   micOn,
@@ -18,33 +17,41 @@ export default function MeetLobby({
   onToggleCamera,
   onStartStream,
   onJoin,
+  connected,
+  joinError,
 }) {
   const videoRef = useRef(null);
   const [name, setName] = useState(initialName || '');
-  const [gender, setGender] = useState(initialGender || 'neutral');
-  const [ready, setReady] = useState(false);
   const [permissionError, setPermissionError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const canShare = !!navigator.mediaDevices?.getUserMedia;
 
   useEffect(() => {
-    if (localStream && videoRef.current) {
-      videoRef.current.srcObject = localStream;
-      setReady(true);
-    }
+    if (videoRef.current) videoRef.current.srcObject = localStream;
   }, [localStream]);
 
-  const handleStartPreview = async () => {
-    try {
-      setPermissionError('');
-      await onStartStream(selectedCamera || undefined, selectedMic || undefined);
-    } catch (err) {
-      console.warn('Lobby preview error:', err);
-      setPermissionError('Could not access camera/mic. You can still join without video.');
+  const handleStartPreview = async (camera, mic) => {
+    setPermissionError('');
+    setBusy(true);
+    const real = await onStartStream(camera || undefined, mic || undefined);
+    setBusy(false);
+    if (!real.camera || !real.mic) {
+      const missing = [!real.camera && 'camera', !real.mic && 'microphone'].filter(Boolean).join(' or ');
+      setPermissionError(`No access to your ${missing}. You can still join, watch and listen.`);
     }
   };
 
-  const handleJoin = () => {
+  // Changing a device updates a running preview at once
+  const pick = (setter, camera, mic) => {
+    setter(setter === onSelectCamera ? camera : mic);
+    if (localStream) handleStartPreview(camera, mic);
+  };
+
+  const handleJoin = async () => {
     if (!name.trim()) return;
-    onJoin(name.trim(), gender, micOn, cameraOn);
+    setBusy(true);
+    await onJoin(name.trim());
+    setBusy(false);
   };
 
   return (
@@ -55,13 +62,12 @@ export default function MeetLobby({
       <div className="meet-lobby-card">
         {/* Video Preview Box */}
         <div className="meet-lobby-video">
-          {ready && localStream ? (
-            <video ref={videoRef} autoPlay playsInline muted />
-          ) : (
+          <video ref={videoRef} autoPlay playsInline muted style={{ visibility: localStream && cameraOn ? 'visible' : 'hidden' }} />
+          {!(localStream && cameraOn) && (
             <div className="meet-tile-avatar-fallback">
               <span>{name ? name.charAt(0).toUpperCase() : '?'}</span>
               <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                {ready ? 'Camera Off' : 'Preview Off'}
+                {localStream ? 'Camera off' : 'Preview off'}
               </span>
             </div>
           )}
@@ -105,21 +111,11 @@ export default function MeetLobby({
               autoFocus
             />
 
-            <select
-              value={gender}
-              onChange={(e) => setGender(e.target.value)}
-              aria-label="Avatar Gender"
-            >
-              <option value="neutral">Avatar: Neutral</option>
-              <option value="male">Avatar: Male</option>
-              <option value="female">Avatar: Female</option>
-            </select>
-
             {/* Device Selectors */}
             {devices.cameras?.length > 1 && (
               <select
                 value={selectedCamera}
-                onChange={(e) => onSelectCamera(e.target.value)}
+                onChange={(e) => pick(onSelectCamera, e.target.value, selectedMic)}
                 aria-label="Select Camera"
               >
                 <option value="">Default Camera</option>
@@ -134,7 +130,7 @@ export default function MeetLobby({
             {devices.mics?.length > 1 && (
               <select
                 value={selectedMic}
-                onChange={(e) => onSelectMic(e.target.value)}
+                onChange={(e) => pick(onSelectMic, selectedCamera, e.target.value)}
                 aria-label="Select Microphone"
               >
                 <option value="">Default Microphone</option>
@@ -146,6 +142,10 @@ export default function MeetLobby({
               </select>
             )}
 
+            {joinError && <p className="meet-inline-error" role="alert">{joinError}</p>}
+            {!connected && (
+              <p role="status" style={{ fontSize: '0.8rem', margin: 0 }}>Connecting to the server… after a quiet spell this can take up to a minute.</p>
+            )}
             {permissionError && (
               <p style={{ color: 'var(--warning, #f59e0b)', fontSize: '0.8rem', margin: 0 }}>
                 {permissionError}
@@ -153,11 +153,12 @@ export default function MeetLobby({
             )}
 
             <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
-              {!ready && (
+              {!localStream && canShare && (
                 <button
                   type="button"
                   className="btn btn-secondary btn-md"
-                  onClick={handleStartPreview}
+                  onClick={() => handleStartPreview(selectedCamera, selectedMic)}
+                  disabled={busy}
                   style={{ flex: 1 }}
                 >
                   Test Camera &amp; Mic
@@ -167,10 +168,10 @@ export default function MeetLobby({
                 type="button"
                 className="btn btn-primary btn-md"
                 onClick={handleJoin}
-                disabled={!name.trim()}
-                style={{ flex: ready ? 1 : 1 }}
+                disabled={!name.trim() || busy}
+                style={{ flex: 1 }}
               >
-                Join Now
+                {busy ? 'Starting…' : 'Join Now'}
               </button>
             </div>
           </div>

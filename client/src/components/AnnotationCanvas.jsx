@@ -25,8 +25,8 @@ export function AnnotationCanvas({ socket, isHost, roomId, active, onToggleActiv
   const resizeCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width !== canvas.width || rect.height !== canvas.height) {
+    const rect = { width: Math.round(canvas.clientWidth), height: Math.round(canvas.clientHeight) };
+    if (rect.width && rect.height && (rect.width !== canvas.width || rect.height !== canvas.height)) {
       // Save current content before resize
       const ctx = canvas.getContext('2d');
       const tempCanvas = document.createElement('canvas');
@@ -49,8 +49,9 @@ export function AnnotationCanvas({ socket, isHost, roomId, active, onToggleActiv
 
   useEffect(() => {
     resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
-    return () => window.removeEventListener('resize', resizeCanvas);
+    const ro = new ResizeObserver(resizeCanvas); // sidebar, fullscreen and rotation resize the stage, not just the window
+    ro.observe(canvasRef.current);
+    return () => ro.disconnect();
   }, [resizeCanvas]);
 
   // Draw a normalized segment onto the canvas

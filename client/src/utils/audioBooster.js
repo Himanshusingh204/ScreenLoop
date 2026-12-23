@@ -1,63 +1,52 @@
-// audioBooster.js — Web Audio API gain and compressor chain for movie dialogue enhancement
-class AudioBoosterManager {
-  constructor() {
-    this.audioCtx = null;
-    this.sourceNode = null;
-    this.gainNode = null;
-    this.compressor = null;
-    this.videoEl = null;
-  }
+// audioBooster.js — volume above 100% with a compressor for quiet dialogue.
+// Chrome delivers silence from createMediaElementSource() when the element plays a live MediaStream, so the boost
+// path reads the stream itself and mutes the element. At 100% the element plays directly, with no audio graph.
+let ctx = null;
+let graphStream = null;
+let source = null;
+let gain = null;
 
-  init(videoElement) {
-    if (!videoElement || this.videoEl === videoElement) return;
-
-    try {
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContext) return;
-
-      // Close previous AudioContext if one exists to prevent memory leak
-      if (this.audioCtx && this.audioCtx.state !== 'closed') {
-        this.audioCtx.close().catch(() => {});
-      }
-
-      this.audioCtx = new AudioContext();
-      this.videoEl = videoElement;
-
-      this.sourceNode = this.audioCtx.createMediaElementSource(videoElement);
-      this.gainNode = this.audioCtx.createGain();
-      this.gainNode.gain.value = 1.0;
-
-      // Dynamics compressor to level out dialogue and loud explosions
-      this.compressor = this.audioCtx.createDynamicsCompressor();
-      this.compressor.threshold.setValueAtTime(-24, this.audioCtx.currentTime);
-      this.compressor.knee.setValueAtTime(30, this.audioCtx.currentTime);
-      this.compressor.ratio.setValueAtTime(12, this.audioCtx.currentTime);
-      this.compressor.attack.setValueAtTime(0.003, this.audioCtx.currentTime);
-      this.compressor.release.setValueAtTime(0.25, this.audioCtx.currentTime);
-
-      // Connect graph: Source -> Compressor -> Gain -> Destination
-      this.sourceNode.connect(this.compressor);
-      this.compressor.connect(this.gainNode);
-      this.gainNode.connect(this.audioCtx.destination);
-    } catch (err) {
-      console.warn('[audio-booster] AudioContext init note:', err);
-    }
-  }
-
-  setGain(multiplier) {
-    if (this.gainNode && this.audioCtx) {
-      if (this.audioCtx.state === 'suspended') {
-        this.audioCtx.resume();
-      }
-      this.gainNode.gain.setValueAtTime(multiplier, this.audioCtx.currentTime);
-    }
-  }
-
-  resume() {
-    if (this.audioCtx && this.audioCtx.state === 'suspended') {
-      this.audioCtx.resume();
-    }
-  }
+function teardown() {
+  source?.disconnect();
+  gain?.disconnect();
+  source = gain = graphStream = null;
 }
 
-export const audioBooster = new AudioBoosterManager();
+function buildGraph(stream) {
+  if (graphStream === stream) return;
+  teardown();
+  ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+  source = ctx.createMediaStreamSource(stream);
+  const compressor = ctx.createDynamicsCompressor();
+  compressor.threshold.value = -24;
+  compressor.knee.value = 30;
+  compressor.ratio.value = 12;
+  compressor.attack.value = 0.003;
+  compressor.release.value = 0.25;
+  gain = ctx.createGain();
+  source.connect(compressor).connect(gain).connect(ctx.destination);
+  graphStream = stream;
+}
+
+/**
+ * Apply the viewer's volume settings to a <video> element.
+ * @param {HTMLVideoElement} video
+ * @param {{volume:number, boost:number, silent:boolean}} s  silent = muted or paused
+ */
+export function applyVolume(video, { volume, boost, silent }) {
+  video.volume = volume;
+  const stream = video.srcObject;
+  if (boost > 1 && stream?.getAudioTracks?.().length) {
+    try {
+      buildGraph(stream);
+      ctx.resume?.();
+      gain.gain.value = silent ? 0 : volume * boost;
+      video.muted = true;
+      return;
+    } catch (err) {
+      console.warn('[audio-booster] boost unavailable, playing at 100%:', err);
+    }
+  }
+  teardown();
+  video.muted = silent;
+}

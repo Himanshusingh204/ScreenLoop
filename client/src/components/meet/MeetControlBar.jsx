@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Microphone, MicrophoneSlash, VideoCamera, MonitorPlay, Phone,
   Smiley, Users, ChatTeardropText, Info, Hand, GearSix, ShareNetwork, Check
@@ -8,6 +8,7 @@ export default function MeetControlBar({
   micOn,
   cameraOn,
   handRaised,
+  isSharing,
   onToggleMic,
   onToggleCamera,
   onToggleHand,
@@ -16,39 +17,19 @@ export default function MeetControlBar({
   onToggleChat,
   onTogglePeople,
   onToggleInfo,
+  onCopyLink,
+  copied,
   onToggleSettings,
   onLeave,
-  chatCount,
+  unread,
   participantCount,
 }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback
-      const input = document.createElement('input');
-      input.value = window.location.href;
-      document.body.appendChild(input);
-      input.select();
-      document.execCommand('copy');
-      document.body.removeChild(input);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   return (
     <div className="meet-controlbar">
       <div className="meet-controlbar-left">
-        <span style={{ fontWeight: 600 }}>Meet</span>
-        <span style={{ opacity: 0.6 }}>•</span>
         <button
           className="btn btn-ghost btn-sm"
-          onClick={handleCopyLink}
+          onClick={onCopyLink}
           title="Copy meeting link to invite others"
           aria-label="Copy meeting link"
         >
@@ -88,10 +69,11 @@ export default function MeetControlBar({
 
         {/* Screen share */}
         <button
-          className="meet-ctrl-btn"
+          className={`meet-ctrl-btn ${isSharing ? 'active' : ''}`}
           onClick={onShareScreen}
-          aria-label="Share screen"
-          title="Share Screen"
+          aria-label={isSharing ? 'Stop sharing screen' : 'Share screen'}
+          aria-pressed={isSharing}
+          title={isSharing ? 'Stop Sharing' : 'Share Screen'}
         >
           <MonitorPlay size={22} />
         </button>
@@ -147,7 +129,7 @@ export default function MeetControlBar({
           style={{ position: 'relative' }}
         >
           <ChatTeardropText size={22} />
-          {chatCount > 0 && <span className="badge">{chatCount > 99 ? '99+' : chatCount}</span>}
+          {unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}
         </button>
 
         {/* People */}

@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `e2e/controls.js` clicks every room and Meet control on both media paths; server tests for host-only actions, host recovery and abuse limits.
+- Short-lived TURN credentials (`TURN_URLS`, `TURN_SECRET`) issued by the signaling server.
+- Host recovery: refresh or a dropped connection no longer costs the host the room. "Stop Room" ends it for everyone.
+- Meet: camera preview and device switching that work, stopping a screen share, joining without devices, floating reactions, unread badge.
 - Described-audio track: the host can publish a narration mic track through the SFU; viewers opt in with the "DA" control-bar button. SFU only (no P2P fallback), not yet tested in a real browser.
 - **On-device live captions** (`CC` in watch rooms): Whisper in a Web Worker (WebGPU, WASM fallback), optional English translation, downloadable extractive recap. No audio or transcript leaves the device.
 - **Media-frame end-to-end encryption** for watch rooms (LiveKit `ExternalE2EEKeyProvider`, key from the URL `#fragment`), with per-recipient key rotation when the host removes someone (ECDH P-256 + HKDF salted with the room key + AES-GCM, epoch-ordered).
@@ -26,12 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opt-in "kick and block rejoin"; `deploy/k8s/check.py` static manifest check; multi-node load test (1,500 clients, 100% delivered).
 
 ### Changed
+- One-row control bar with Reactions and More menus; layouts for phones, landscape phones and tablets.
+- `MAX_IP_CONNECTIONS` defaults to 50 (was 5, which locked out shared networks).
+- Avatars are local; names are no longer sent to a third-party avatar service. Stricter Content-Security-Policy.
 - **LiveKit tokens are issued over the authenticated socket (`sfu:token`)**; the open `POST /api/token` endpoint was removed. Identity is the socket id, only the server-recorded host can publish, and kicked users are removed from the SFU.
 - LiveKit rooms are namespaced `w:<id>` / `m:<id>`; Meet Socket.IO rooms are namespaced `meet:<id>`.
 - Clicking Share while the SFU is still connecting now waits instead of silently falling back to P2P.
 - Dependency updates (`npm audit fix`): server 1 critical + 5 high advisories and client 3 high advisories resolved.
 
 ### Fixed
+- Pause was inverted; mute, volume, boost and quality did nothing on the SFU; the host saw a blank preview; the PIN set on Home was not applied; ending a share from the browser's bar left viewers on a frozen frame; rooms expired during long films.
+- Chat never falls back to plain text when encryption fails; long encrypted messages are no longer dropped.
 - Per-IP limits collapsed to one bucket behind a load balancer; they now use the rightmost `X-Forwarded-For` hop when `TRUST_PROXY=true` (nginx overwrites the header).
 - Multi-node: PIN could be bypassed via the token endpoint, and a same-named "shadow" room could be created on another node; sockets are now bound to their room.
 - `docker-compose.yml` could never start LiveKit (key format) and handed browsers an unreachable hostname.

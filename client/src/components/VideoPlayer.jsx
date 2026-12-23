@@ -1,19 +1,23 @@
 // VideoPlayer.jsx — Cinema stage video display area with ambient back-glow & autoplay recovery
 import React, { useEffect, useRef, useState, memo, useCallback } from 'react';
 import { SpeakerSimpleHigh, MonitorPlay, PictureInPicture } from './icons';
+import { useVideoBox } from '../hooks/useVideoBox';
+import { isShortcut } from '../utils/shortcuts';
 
 /**
  * @param {object} props
  * @param {MediaStream|null} props.stream — the WebRTC stream to display
  * @param {boolean} props.isHost
- * @param {boolean} props.isSharing — host is actively sharing
+ * @param {boolean} props.audioOnly
+ * @param {React.ReactNode} props.children — overlays drawn over the picture
  * @param {React.RefObject} props.videoRef — forwarded ref so parent can control the video el
  */
-export const VideoPlayer = memo(function VideoPlayer({ stream, isHost, videoRef }) {
+export const VideoPlayer = memo(function VideoPlayer({ stream, isHost, audioOnly, videoRef, children }) {
   const internalRef = useRef(null);
   const ref = videoRef || internalRef;
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isPip, setIsPip] = useState(false);
+  const box = useVideoBox(ref, stream);
 
   useEffect(() => {
     const videoEl = ref.current;
@@ -46,21 +50,22 @@ export const VideoPlayer = memo(function VideoPlayer({ stream, isHost, videoRef 
   // Keyboard shortcut: P = Picture in Picture
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-      if (e.code === 'KeyP') togglePip();
+      if (isShortcut(e, 'KeyP')) togglePip();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [togglePip]);
 
   useEffect(() => {
+    setAutoplayBlocked(false);
+    if (ref.current && !stream) ref.current.srcObject = null;
     if (ref.current && stream) {
       ref.current.srcObject = stream;
       
       // Attempt play and handle autoplay restrictions gracefully
       ref.current.play().catch((err) => {
-        console.warn('[video-player] Autoplay restriction detected:', err);
-        if (!isHost) {
+        // Anything else is a play() interrupted by a newer stream
+        if (!isHost && err.name === 'NotAllowedError') {
           setAutoplayBlocked(true);
         }
       });
@@ -89,17 +94,21 @@ export const VideoPlayer = memo(function VideoPlayer({ stream, isHost, videoRef 
         className="video-el"
         autoPlay
         playsInline
-        muted={isHost} // Host mutes their own stream to avoid feedback loop
         width="1280"
         height="720"
         style={{ display: showVideo ? 'block' : 'none' }}
       />
 
+      {showVideo && audioOnly && <div className="audio-only-cover"><SpeakerSimpleHigh size={32} /> Audio only</div>}
+
+      {/* Drawings and pointer, aligned with the picture itself rather than the player */}
+      {showVideo && box && <div className="stage-overlay" style={box}>{children}</div>}
+
       {/* Autoplay Unlock Banner for Viewers */}
       {autoplayBlocked && (
         <div className="autoplay-banner animate-slide-down" onClick={handleUnblockAutoplay}>
-          <SpeakerSimpleHigh size={16} /> <span>Sound is muted by browser policy — Click anywhere to enable full cinema audio</span>
-          <button type="button" className="btn btn-primary btn-sm" onClick={handleUnblockAutoplay}>Enable Audio</button>
+          <SpeakerSimpleHigh size={16} /> <span>Your browser paused the film</span>
+          <button type="button" className="btn btn-primary btn-sm">Tap to watch</button>
         </div>
       )}
 
@@ -141,16 +150,16 @@ export const VideoPlayer = memo(function VideoPlayer({ stream, isHost, videoRef 
           </div>
           {isHost ? (
             <>
-              <span className="video-placeholder-text">Cinema Stage Ready</span>
+              <span className="video-placeholder-text">Ready when you are</span>
               <span className="video-placeholder-sub">
-                Click <strong style={{ color: 'var(--text-primary)' }}>Share Screen</strong> below to begin broadcasting to viewers.
+                Press <strong style={{ color: 'var(--text-primary)' }}>Share Screen</strong> and pick a tab, window or screen. Tick “Share audio” so friends hear it too.
               </span>
             </>
           ) : (
             <>
-              <span className="video-placeholder-text">Waiting for Host Stream…</span>
+              <span className="video-placeholder-text">Waiting for the host</span>
               <span className="video-placeholder-sub">
-                Grab some popcorn! The host will begin sharing their screen shortly.
+                Grab some popcorn! The film appears here as soon as the host shares it.
               </span>
             </>
           )}

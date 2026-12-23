@@ -69,17 +69,17 @@ export function useSignalingSocket(
     };
     s.on('connect', handleConnect);
     s.on('disconnect', handleDisconnect);
-    // socket.io-client emits 'reconnect_attempt' / 'reconnect' / 'reconnect_failed'
-    s.on('reconnect_attempt', handleAttempt);
-    s.on('reconnect', handleReconnect);
-    s.on('reconnect_failed', handleFailed);
+    // socket.io v3+ emits these on the manager (socket.io), not on the socket
+    s.io.on('reconnect_attempt', handleAttempt);
+    s.io.on('reconnect', handleReconnect);
+    s.io.on('reconnect_failed', handleFailed);
 
     return () => {
       s.off('connect', handleConnect);
       s.off('disconnect', handleDisconnect);
-      s.off('reconnect_attempt', handleAttempt);
-      s.off('reconnect', handleReconnect);
-      s.off('reconnect_failed', handleFailed);
+      s.io.off('reconnect_attempt', handleAttempt);
+      s.io.off('reconnect', handleReconnect);
+      s.io.off('reconnect_failed', handleFailed);
       s.disconnect();
       socketRef.current = null;
       setSocket(null);

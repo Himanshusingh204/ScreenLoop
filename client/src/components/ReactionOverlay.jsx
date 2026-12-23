@@ -4,8 +4,9 @@ import React, { useState, useEffect } from 'react';
 /**
  * @param {object} props
  * @param {import('socket.io-client').Socket} props.socket
+ * @param {string} [props.event] - socket event carrying { emoji }
  */
-export function ReactionOverlay({ socket }) {
+export function ReactionOverlay({ socket, event = 'room:reaction' }) {
   const [reactions, setReactions] = useState([]);
 
   useEffect(() => {
@@ -26,9 +27,9 @@ export function ReactionOverlay({ socket }) {
       }, 2500);
     };
 
-    socket.on('room:reaction', onReaction);
-    return () => socket.off('room:reaction', onReaction);
-  }, [socket]);
+    socket.on(event, onReaction);
+    return () => socket.off(event, onReaction);
+  }, [socket, event]);
 
   return (
     <div className="reaction-overlay" style={{ pointerEvents: 'none' }} aria-live="polite" aria-relevant="additions">

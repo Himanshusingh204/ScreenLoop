@@ -66,7 +66,7 @@ describe('room:create', () => {
     registerHandlers(socket, makeIo());
 
     invoke(socket, 'room:create', { roomId: 'bad room!', name: 'Host' });
-    expect(socket.emits).toHaveLength(0);
+    expect(socket.emits.map((e) => e.event)).toEqual(['room:error']);
   });
 
   it('rejects an over-length roomId', () => {
@@ -74,7 +74,7 @@ describe('room:create', () => {
     registerHandlers(socket, makeIo());
 
     invoke(socket, 'room:create', { roomId: 'x'.repeat(21), name: 'Host' });
-    expect(socket.emits).toHaveLength(0);
+    expect(socket.emits.map((e) => e.event)).toEqual(['room:error']);
   });
 
   it('rejects a missing name', () => {
@@ -141,7 +141,7 @@ describe('room:join', () => {
     registerHandlers(viewer, makeIo());
 
     invoke(viewer, 'room:join', { roomId: 'bad room!', name: 'Viewer' });
-    expect(viewer.emits).toHaveLength(0);
+    expect(viewer.emits.map((e) => e.event)).toEqual(['room:error']);
   });
 
   it('reports a missing room', () => {

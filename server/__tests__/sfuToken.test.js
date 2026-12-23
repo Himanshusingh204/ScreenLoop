@@ -1,4 +1,5 @@
 // sfu:token — LiveKit tokens are issued only to authenticated socket members, with server-decided rights.
+process.env.LIVEKIT_URL = 'ws://127.0.0.1:7880';
 const { registerHandlers } = require('../src/socketHandlers');
 const { register } = require('../src/metrics');
 

@@ -128,7 +128,7 @@ Access the web app at **http://localhost:3000**!
 |---|---|---|---|
 | `PORT` | Server | HTTP/WebSocket listen port | `4000` |
 | `ALLOWED_ORIGIN` | Server | Comma-separated allowed frontend origins for CORS | `http://localhost:5173` |
-| `LIVEKIT_URL` | Server & Client | LiveKit SFU WebSocket endpoint | `ws://127.0.0.1:7880` |
+| `LIVEKIT_URL` | Server & Client | LiveKit SFU WebSocket endpoint | unset (peer-to-peer) |
 | `LIVEKIT_API_KEY` | Server | API Key for JWT token minting | `devkey` |
 | `LIVEKIT_API_SECRET` | Server | Secret for signing LiveKit tokens | `secret` |
 | `MAX_PARTICIPANTS` | Server | Max attendees per watch room | `10` |
@@ -162,7 +162,9 @@ reach sockets on other nodes, and `TRUST_PROXY=true` so rate limits use the real
 |---|---|---|
 | `REDIS_URL` | enables the Redis adapter | unset (single node) |
 | `TRUST_PROXY` | trust `X-Forwarded-For` | unset |
-| `MAX_IP_CONNECTIONS` | sockets per client IP | 5 |
+| `MAX_IP_CONNECTIONS` | sockets per client IP | 50 |
+| `TURN_URLS` | comma-separated relay URLs handed to browsers on joining, e.g. `turns:turn.example.com:443?transport=tcp` | unset (STUN only) |
+| `TURN_SECRET` | same value as coturn's `static-auth-secret` (with `use-auth-secret`); never leaves the server | unset |
 | `MAX_ROOMS` | rooms per node | 100 |
 | `LIVEKIT_API_URL` | server -> LiveKit internal URL when `LIVEKIT_URL` is the browser-facing one | falls back to `LIVEKIT_URL` |
 | `METRICS_TOKEN` | bearer token required on `/metrics` | unset |
