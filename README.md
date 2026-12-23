@@ -157,7 +157,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full breakdown.
 
 ### Prerequisites
 
-- **Node.js**: `v18.0.0` or higher (`v20.x` LTS recommended)
+- **Node.js**: `v20` or higher
 - **npm**: `v9.0.0` or higher
 - Modern Chromium, Gecko, or WebKit browser with WebRTC support (Chrome, Edge, Firefox, Brave, Safari 15+)
 

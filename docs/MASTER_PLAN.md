@@ -28,7 +28,7 @@ Rule for every item: it is done only when a test or the browser suite (`e2e/`) s
 - [x] PIN lockout could be reset by joining your own room
 - [x] Any guest could delete a message the server had forgotten
 - [x] Participant names were sent to a third-party avatar service
-- [x] Flood cap on every socket event; tighter CSP; dependency advisories (react-router 6 → 7 still open: breaking upgrade)
+- [x] Flood cap on every socket event; tighter CSP; dependency advisories
 - [x] Per-IP limit of 5 connections locked out households (and everyone, behind a proxy)
 
 ## 4. Responsive and easy to use
@@ -49,4 +49,4 @@ Rule for every item: it is done only when a test or the browser suite (`e2e/`) s
 
 ## Still open
 - [ ] Firefox, Safari and real phones; a live TURN relay
-- [ ] react-router 7
+- [ ] Major upgrades of build and test tools (vite 8, vitest 4); their advisories do not ship to users

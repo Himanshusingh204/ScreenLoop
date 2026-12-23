@@ -29,6 +29,26 @@ function RouteLoader() {
   );
 }
 
+const TITLES = {
+  '/features': 'Features', '/security': 'Security', '/about': 'About', '/help': 'Help', '/privacy': 'Privacy',
+  '/terms': 'Terms', '/contact': 'Contact', '/roadmap': 'Roadmap', '/changelog': 'Changelog',
+  '/accessibility': 'Accessibility', '/meet': 'Video Meet',
+};
+
+// Each page gets its own title and canonical link; index.html only describes the home page
+function PageMeta() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    const path = pathname.replace(/\/+$/, '') || '/';
+    const title = TITLES[path] || (path.startsWith('/room/') ? 'Watch room' : path.startsWith('/meet/') ? 'Meeting' : null);
+    document.title = title ? `${title} — Screenloop` : 'Screenloop — Watch Movies Together in Your Browser';
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href', `https://screen-loop.vercel.app${path}`);
+  }, [pathname]);
+
+  return null;
+}
+
 // Scrolls to the top on route changes and to an anchored section when the URL
 // carries a #hash (e.g. /help#troubleshooting from the footer links).
 function ScrollManager() {
@@ -52,12 +72,8 @@ function ScrollManager() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <BrowserRouter
-        future={{
-          v7_startTransition: true,
-          v7_relativeSplatPath: true,
-        }}
-      >
+      <BrowserRouter>
+        <PageMeta />
         <ScrollManager />
         <GradientBackground />
         <Suspense fallback={<RouteLoader />}>

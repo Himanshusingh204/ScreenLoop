@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /room/
+Disallow: /meet/
 Disallow: /api/
+
+Sitemap: https://screen-loop.vercel.app/sitemap.xml

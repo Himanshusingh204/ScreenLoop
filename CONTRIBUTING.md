@@ -64,7 +64,7 @@ ScreenLoop/
 
 ### Prerequisites
 
-- **Node.js**: `v18.0.0` or higher (`v20.x` recommended)
+- **Node.js**: `v20` or higher
 - **npm**: `v9.0.0` or higher
 - Modern browser supporting WebRTC (`Chrome`, `Firefox`, `Edge`, `Safari 15+`)
 

@@ -45,7 +45,7 @@ Honest-but-curious operator assumption: whoever runs signaling usually also runs
 4. **Browsers without insertable-streams support** cannot decode an encrypted stream.
 5. **Mixed Meet modes** (SFU vs mesh fallback) do not interoperate; Meet frames are not E2EE-encrypted.
 6. **Static TURN values (`VITE_TURN_*`) are public** in the client bundle; use `TURN_SECRET`, whose credentials expire. **UDP exposure** is whatever LiveKit exposes; deploy LiveKit with TLS and restricted UDP ranges in production.
-7. **Dependency risk:** `npm audit` is run in CI (see `.github/workflows/ci.yml`). Open: `react-router` 6 advisories (1 high, 1 moderate) are fixed only in v7, a breaking upgrade. The app has no server rendering and validates pasted links before navigating.
+7. **Dependency risk:** `npm audit` is run in CI (see `.github/workflows/ci.yml`). Shipped client packages have 0 known advisories (2026-12-23); the open ones are in build and test tools (vite, vitest, jsdom).
 
 ## Review history
 An independent reviewer found 3 critical and 6 important issues on the first version of this branch (PIN bypass on multi-node, shadow rooms, spoofable `X-Forwarded-For`, spoofable tiles, room-name collisions, key loss on host change, unauthenticated key relay, false E2EE toast, Firefox crash). All were fixed with tests; two further bugs were found by live testing (mesh fallback race, Share-before-SFU silently falling back to P2P) plus a probe/CORS bug found by running the deploy manifests.
