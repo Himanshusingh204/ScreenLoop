@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Microphone, MicrophoneSlash, VideoCamera, MonitorPlay, Phone,
-  Smiley, Users, ChatTeardropText, Info, Hand, GearSix, ShareNetwork, Check
+  Smiley, Users, ChatTeardropText, Info, Hand, GearSix, ShareNetwork, Check, CameraRotate, VideoCameraSlash
 } from '../icons';
 
 export default function MeetControlBar({
@@ -11,8 +11,9 @@ export default function MeetControlBar({
   isSharing,
   onToggleMic,
   onToggleCamera,
+  onFlipCamera, // null with a single camera
   onToggleHand,
-  onShareScreen,
+  onShareScreen, // null on phones: they have no screen capture
   onToggleReactions,
   onToggleChat,
   onTogglePeople,
@@ -33,8 +34,8 @@ export default function MeetControlBar({
           title="Copy meeting link to invite others"
           aria-label="Copy meeting link"
         >
-          {copied ? <Check size={16} color="var(--success, #22c55e)" /> : <ShareNetwork size={16} />}
-          <span>{copied ? 'Copied!' : 'Invite'}</span>
+          {copied ? <Check size={16} /> : <ShareNetwork size={16} />}
+          <span>{copied ? 'Copied' : 'Invite'}</span>
         </button>
         <button
           className="btn btn-ghost btn-sm"
@@ -64,11 +65,17 @@ export default function MeetControlBar({
           aria-label={cameraOn ? 'Turn off camera' : 'Turn on camera'}
           title={cameraOn ? 'Turn Off Camera' : 'Turn On Camera'}
         >
-          <VideoCamera size={22} weight={cameraOn ? 'regular' : 'fill'} />
+          {cameraOn ? <VideoCamera size={22} /> : <VideoCameraSlash size={22} />}
         </button>
 
+        {onFlipCamera && !onShareScreen && (
+          <button className="meet-ctrl-btn" onClick={onFlipCamera} aria-label="Switch between front and back camera" title="Switch camera">
+            <CameraRotate size={22} />
+          </button>
+        )}
+
         {/* Screen share */}
-        <button
+        {onShareScreen && <button
           className={`meet-ctrl-btn ${isSharing ? 'active' : ''}`}
           onClick={onShareScreen}
           aria-label={isSharing ? 'Stop sharing screen' : 'Share screen'}
@@ -76,7 +83,7 @@ export default function MeetControlBar({
           title={isSharing ? 'Stop Sharing' : 'Share Screen'}
         >
           <MonitorPlay size={22} />
-        </button>
+        </button>}
 
         {/* Reactions */}
         <button
@@ -126,7 +133,6 @@ export default function MeetControlBar({
           onClick={onToggleChat}
           aria-label="Chat"
           title="Chat"
-          style={{ position: 'relative' }}
         >
           <ChatTeardropText size={22} />
           {unread > 0 && <span className="badge">{unread > 99 ? '99+' : unread}</span>}
@@ -137,8 +143,7 @@ export default function MeetControlBar({
           className="meet-ctrl-btn"
           onClick={onTogglePeople}
           aria-label="People"
-          title="Participants"
-          style={{ position: 'relative' }}
+          title="People"
         >
           <Users size={22} />
           {participantCount > 1 && <span className="badge">{participantCount}</span>}

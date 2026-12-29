@@ -24,7 +24,7 @@ Tokens are issued over the authenticated socket, not an open HTTP endpoint: iden
 Every per-IP limit (5 connections, spam, PIN lockout) read the socket's peer address. Behind any load balancer that is one shared IP, so the whole fleet would share 5 connections. Fixed with a proxy-aware key that trusts `X-Forwarded-For` only when `TRUST_PROXY=true` (test-covered); the caps are now env-configurable.
 
 ## What is not done (be honest)
-- Meet-on-SFU, media E2EE, kick-triggered key rotation and mesh fallback were verified live (real Chrome + real LiveKit, also through a 3-node Docker stack): `docs/VERIFICATION.md`. Mixed modes do not interoperate: a Meet participant whose SFU connected cannot see one who fell back to the mesh.
+- Meet-on-SFU, media E2EE, kick-triggered key rotation and mesh fallback were verified live (real Chrome + real LiveKit, also through a 3-node Docker stack): `docs/VERIFICATION.md`. Mixed calls (one participant on the mesh, the rest on the SFU) work too (`e2e/blocked.js`).
 - A kick is not a ban: the link is the credential, so a removed user who rejoins with it gets the current key. Viewers on browsers without insertable-streams support cannot decode an encrypted stream.
 - The compose stack (nginx + 3 signaling nodes + Redis + LiveKit) was run and the full live suite passes through it; `deploy/k8s/` was not applied to a cluster, and nothing beyond 3 nodes was tested.
 - Captions were benchmarked on 4 synthetic clips (3 voices, WebGPU and WASM-only, one with noise): pooled WER 16.4 % (1.7-26.5 %), first caption ~7 s, real time kept up. Errors come from 5 s window boundaries and the unflushed tail, which is the next fix; real human speech and mobile are untested (`docs/AI_EVAL.md`).

@@ -43,6 +43,50 @@ flowchart TD
   E -.->|no direct route| F[TURN relay, if configured]
 ```
 
+When only one viewer cannot reach LiveKit (common on mobile networks), the others stay on it and the host sends that viewer a direct stream:
+
+```mermaid
+sequenceDiagram
+  participant V as Viewer's phone
+  participant S as Signaling server
+  participant H as Host
+  V->>V: LiveKit connection fails
+  V->>S: webrtc:need-offer
+  S->>S: member of this room? within rate limit?
+  S->>H: webrtc:need-offer (viewer id)
+  H->>S: webrtc:offer (same capture as the LiveKit share)
+  S->>V: webrtc:offer
+  V->>H: answer and ICE, then the film flows directly or through TURN
+```
+
+Calls work the same way without a host: whoever loses the media server connects directly to each participant. The lower socket id makes the offer; a higher one asks for it with `meet:signal {needOffer}`.
+
+## Data model
+All state is in one signaling node's memory; there is no database. A room is deleted when its host ends it, the last person leaves, or it is idle past its TTL.
+
+```mermaid
+erDiagram
+  ROOM ||--|{ PARTICIPANT : contains
+  ROOM ||--o{ CHAT_RECORD : "owns (id and author only)"
+  MEET ||--|{ MEET_PARTICIPANT : contains
+  ROOM { string id PK
+         string hostId FK
+         string pinHash "optional"
+         bool hostOnlyControls }
+  PARTICIPANT { string socketId PK
+                string name
+                bool isHost }
+  CHAT_RECORD { string msgId PK
+                string socketId FK
+                string roomId FK
+                int timestamp }
+  MEET { string id PK }
+  MEET_PARTICIPANT { string socketId PK
+                     string name
+                     bool micOn
+                     bool cameraOn }
+```
+
 - **Identity follows the connection.** The media identity is the socket id, so a client asks for a media token only after the server confirms the join, and asks again when a dropped connection returns with a new id. A watch-room host keeps the old media session, because replacing it would end the share.
 - **Leaving is acknowledged.** Socket.IO discards an event that is followed at once by a disconnect, so "Stop Room" waits for the server's reply (2 s at most).
 - **Docker Desktop is not a media benchmark.** Its UDP relay added 200-860 ms here and froze video; the same build over TCP ran at 1 ms and a steady 30 fps.

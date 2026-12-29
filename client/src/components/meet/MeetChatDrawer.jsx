@@ -22,7 +22,7 @@ export default function MeetChatDrawer({ messages, onSend, onClose }) {
       <div className="meet-drawer-overlay" onClick={onClose} />
       <div className="meet-drawer open">
         <div className="meet-drawer-header">
-          <h3>In-call messages</h3>
+          <h2>Messages</h2>
           <button className="btn btn-ghost" onClick={onClose} aria-label="Close chat">
             <X size={20} />
           </button>
@@ -31,9 +31,7 @@ export default function MeetChatDrawer({ messages, onSend, onClose }) {
         <div className="meet-drawer-body">
           <div className="meet-chat-messages">
             {messages.length === 0 && (
-              <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem', padding: 'var(--space-8) 0' }}>
-                No messages yet. Say hello!
-              </p>
+              <p className="meet-empty">No messages yet. Say hello.</p>
             )}
             {messages.map((msg) => (
               <div key={msg.id} className="meet-chat-msg">
@@ -50,9 +48,10 @@ export default function MeetChatDrawer({ messages, onSend, onClose }) {
           </div>
         </div>
 
-        <div className="meet-chat-input" style={{ padding: '12px 20px' }}>
-          <form onSubmit={handleSend} style={{ display: 'flex', gap: '8px', width: '100%' }}>
+        <div className="meet-chat-input">
+          <form onSubmit={handleSend}>
             <input
+              className="input"
               type="text"
               placeholder="Send a message"
               value={text}
@@ -62,10 +61,10 @@ export default function MeetChatDrawer({ messages, onSend, onClose }) {
             />
             <button
               type="submit"
-              className="meet-ctrl-btn"
+              className="ctrl-btn chat-send-btn"
+              onPointerDown={(e) => e.preventDefault()} // keep the phone keyboard open between messages
               disabled={!text.trim()}
               aria-label="Send message"
-              style={{ width: 40, height: 40, flexShrink: 0 }}
             >
               <PaperPlaneRight size={18} />
             </button>

@@ -4,6 +4,7 @@
 import { useRef, useCallback } from 'react';
 import { getIceServers } from '../utils/webrtcConfig';
 import { CINEMA_AUDIO_PRESET } from '../utils/audioPresets';
+import { captureCamera } from '../utils/capture';
 
 /** Browsers negotiate Opus as low-bitrate mono unless the SDP asks for stereo: ask, so film sound survives. */
 export function stereoOpus(sdp) {
@@ -51,6 +52,7 @@ const AUDIO_CONSTRAINTS = CINEMA_AUDIO_PRESET;
 export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
   const peers = useRef({});
   const localStream = useRef(null);
+  const outgoing = useRef(null); // what viewers receive: our own capture, or the SFU share sent directly
   const qualityRef = useRef('1080p');
   const sendOfferRef = useRef(null);
   const pendingIceCandidates = useRef({}); // targetId -> Array<RTCIceCandidateInit>
@@ -93,7 +95,7 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
         if (peer.connectionState === 'failed') {
           // The host starts over with a fresh connection; the viewer answers whatever offer comes next
           console.warn('[webrtc] Connection failed. Reconnecting…');
-          if (isHost && peers.current[targetId] === peer) sendOfferRef.current?.(targetId);
+          if (isHost && peers.current[targetId] === peer) sendOfferRef.current?.(targetId, outgoing.current);
         }
       };
 
@@ -126,18 +128,35 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
       localStream.current.getTracks().forEach((t) => t.stop());
       localStream.current = null;
     }
+    outgoing.current = null;
     Object.values(peers.current).forEach((p) => p.close());
     peers.current = {};
     pendingIceCandidates.current = {};
   }, []);
 
-  // Host: capture screen
+  // Host: swap the picture (front/back camera) without renegotiating
+  const replaceVideoTrack = useCallback((track) => {
+    new Set([localStream.current, outgoing.current]).forEach((stream) => {
+      stream?.getVideoTracks().forEach((t) => stream.removeTrack(t));
+      stream?.addTrack(track);
+    });
+    Object.values(peers.current).forEach((p) =>
+      p.getSenders().find((s) => s.track?.kind === 'video')?.replaceTrack(track).catch((err) => console.warn('[webrtc] replaceTrack:', err)));
+    if (localStream.current) {
+      track.addEventListener('ended', () => {
+        stopScreenShare();
+        onTrackEnded?.();
+      });
+    }
+  }, [stopScreenShare, onTrackEnded]);
+
+  // Host: capture the screen, or the camera on devices that cannot share a screen
   const startScreenShare = useCallback(
-    async (quality = '1080p') => {
+    async (quality = '1080p', { camera = null } = {}) => {
       const videoConstraints = QUALITY_PRESETS[quality] ?? QUALITY_PRESETS['1080p'];
 
       try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({
+        const stream = camera ? await captureCamera(videoConstraints, camera) : await navigator.mediaDevices.getDisplayMedia({
           video: {
             ...videoConstraints,
             displaySurface: 'monitor',
@@ -154,6 +173,7 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
         });
 
         const vt = stream.getVideoTracks()[0];
+        vt.contentHint = 'motion'; // on a weak link lower the resolution, never the frame rate
         const { width, height, frameRate: fps } = vt.getSettings();
         console.debug(`[webrtc] Capturing at ${width}×${height} @ ${fps}fps (${quality})`);
 
@@ -168,13 +188,14 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
 
   // Host: send offer to a viewer
   const sendOfferToViewer = useCallback(
-    async (viewerId) => {
-      if (!localStream.current) return;
+    async (viewerId, stream = localStream.current) => {
+      if (!stream) return;
+      outgoing.current = stream;
 
       const peer = createPeer(viewerId);
 
-      localStream.current.getTracks().forEach((track) => {
-        const sender = peer.addTrack(track, localStream.current);
+      stream.getTracks().forEach((track) => {
+        const sender = peer.addTrack(track, stream);
         if (track.kind !== 'video') return;
         const params = sender.getParameters();
         params.encodings = [{ ...params.encodings?.[0], maxBitrate: QUALITY_PRESETS[qualityRef.current]?.maxBitrate }];
@@ -249,6 +270,7 @@ export function useWebRTC({ socket, isHost, onStream, onTrackEnded }) {
     peers,
     localStream,
     startScreenShare,
+    replaceVideoTrack,
     sendOfferToViewer,
     handleOffer,
     handleAnswer,

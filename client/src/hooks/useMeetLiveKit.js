@@ -34,7 +34,12 @@ export function useMeetLiveKit({ meetId, socket, sessionId, localStream, enabled
       const id = socketIdOf(p);
       if (id && alive) setTracks((m) => withoutPeer(m, id));
     });
-    room.on(RoomEvent.Disconnected, () => alive && setConnected(false));
+    room.on(RoomEvent.Disconnected, () => {
+      if (!alive) return;
+      setConnected(false);
+      setFailed(true); // LiveKit has given up reconnecting: carry on over the mesh
+      setTracks({});
+    });
 
     (async () => {
       try {

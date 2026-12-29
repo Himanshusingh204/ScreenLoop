@@ -42,10 +42,10 @@ function isOriginAllowed(origin) {
 
   // Allow local development and LAN testing origins
   if (
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-    /^http:\/\/192\.168\.\d+\.\d+(:\d+)?$/.test(origin) ||
-    /^http:\/\/10\.\d+\.\d+\.\d+(:\d+)?$/.test(origin) ||
-    /^http:\/\/172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+(:\d+)?$/.test(origin)
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
+    /^https?:\/\/192\.168\.\d+\.\d+(:\d+)?$/.test(origin) ||
+    /^https?:\/\/10\.\d+\.\d+\.\d+(:\d+)?$/.test(origin) ||
+    /^https?:\/\/172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+(:\d+)?$/.test(origin)
   ) {
     return true;
   }
@@ -69,12 +69,15 @@ const corsOptions = {
 const PROBE_PATHS = new Set(['/health', '/healthz', '/metrics']);
 const corsMw = cors(corsOptions);
 app.use((req, res, next) => (PROBE_PATHS.has(req.path) ? next() : corsMw(req, res, next)));
-app.use(express.json());
+app.use(express.json({ limit: '10kb' }));
 
 // Security Headers (non-Vercel deployments)
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'"); // JSON only, never a page
+  // Browsers ignore this header over plain http, so local development is unaffected
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=63072000');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'display-capture=(self), camera=(), microphone=(self)');
   next();
@@ -82,18 +85,8 @@ app.use((req, res, next) => {
 
 // Socket.io Setup
 const io = new Server(server, {
-  cors: {
-    origin: (origin, callback) => {
-      if (isOriginAllowed(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error('Not allowed by CORS'));
-      }
-    },
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
-  pingTimeout: 60000,
+  cors: { ...corsOptions, methods: ['GET', 'POST'] },
+  pingTimeout: 20000, // a phone that lost its network is noticed within 45 s, not 85
   pingInterval: 25000,
   maxHttpBufferSize: 1e6, // 1MB payload ceiling prevents memory exhaustion
   transports: ['websocket', 'polling'],

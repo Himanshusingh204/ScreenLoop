@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { MicrophoneSlash } from '../icons';
+import { Hand, MicrophoneSlash } from '../icons';
 
 function VideoTile({ stream, name, isSelf, micOn, cameraOn, isSharing, isSpeaking, handRaised }) {
   const videoRef = useRef(null);
@@ -25,7 +25,7 @@ function VideoTile({ stream, name, isSelf, micOn, cameraOn, isSharing, isSpeakin
           <span>{name ? name.charAt(0).toUpperCase() : '?'}</span>
         </div>
       )}
-      {handRaised && <div className="meet-hand-badge">✋ Hand</div>}
+      {handRaised && <div className="meet-hand-badge"><Hand size={16} weight="fill" /> Hand up</div>}
       <div className="meet-tile-footer">
         <span className="meet-tile-name">
           {name || 'Unknown'}{isSelf && ' (You)'}{isSharing && ' · sharing screen'}
@@ -47,7 +47,7 @@ export default function MeetGrid({ self, remoteStreams, participants, activeSpea
   const narrowCols = count <= 3 ? 1 : count <= 12 ? 2 : 3;
 
   return (
-    <div className="meet-grid" style={{ '--cols': cols, '--cols-narrow': narrowCols }}>
+    <div className={`meet-grid ${count === 2 ? 'pair' : ''}`} style={{ '--cols': cols, '--cols-narrow': narrowCols }}>
       <VideoTile {...self} isSelf />
       {participants.map((p) => (
         <VideoTile

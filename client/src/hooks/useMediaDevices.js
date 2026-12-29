@@ -76,6 +76,9 @@ export function useMediaDevices() {
   /** Replace one device. Returns the new track, or null when it could not be opened (the old one stays). */
   const switchDevice = useCallback(async (kind, deviceId) => {
     const old = streamRef.current?.getTracks().find((t) => t.kind === kind);
+    // Phones open one camera at a time: free the old one first.
+    const oneAtATime = kind === 'video' && !old?.placeholder && matchMedia('(pointer: coarse)').matches;
+    if (oneAtATime) old?.stop();
     try {
       const s = await navigator.mediaDevices.getUserMedia({ [kind]: constraint(deviceId) });
       const track = s.getTracks()[0];
@@ -88,6 +91,8 @@ export function useMediaDevices() {
       return track;
     } catch (err) {
       console.warn(`[useMediaDevices] could not open ${kind}:`, err.name);
+      // The old camera is already closed: show it as off, so the camera button opens it again
+      if (oneAtATime) publish(placeholderTrack('video'), streamRef.current?.getAudioTracks()[0] || placeholderTrack('audio'));
       return null;
     }
   }, [enumerateDevices, publish]);

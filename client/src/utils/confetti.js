@@ -8,6 +8,7 @@ export function fireRoomLaunchConfetti() {
   const count = 200;
   const defaults = {
     origin: { y: 0.7 },
+    disableForReducedMotion: true,
     zIndex: 9999,
   };
 
@@ -53,7 +54,7 @@ export function fireReactionPop(xRatio = 0.5, yRatio = 0.8) {
     spread: 45,
     origin: { x: xRatio, y: yRatio },
     zIndex: 9999,
-    colors: ['#7c5cfc', '#00e5ff', '#ffd600', '#ff3b30', '#00e676'],
+    colors: ['#ffc52e', '#43c18c', '#0b5d68', '#d33f45', '#f1f4f2'],
     disableForReducedMotion: true,
   });
 }

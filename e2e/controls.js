@@ -125,8 +125,9 @@ async function room(browser, errors) {
   const mine = ann.locator('.chat-message', { hasText: /hello$/ });
   await mine.hover(); await mine.getByLabel('Edit message').click(); await ann.locator('.chat-edit-input').fill('hello there'); await ann.getByRole('button', { name: 'Save' }).click();
   check('Edit reaches others', await until(() => host.getByText('hello there').count()));
+  for (let i = 1; i <= 8; i++) { await ann.fill('#chat-input', `line ${i}`); await ann.keyboard.press('Enter'); await sleep(350); } // the search box appears once there is something to search
   await ann.getByLabel('Search chat messages').fill('zzz'); check('Search filters', await until(() => ann.getByText('No messages match').isVisible())); await ann.getByLabel('Clear search').click();
-  await ann.getByLabel('Toggle emoji picker').click(); await ann.getByLabel('Insert 🎬 emoji').click(); check('Emoji picker inserts', (await ann.inputValue('#chat-input')) === '🎬'); await ann.fill('#chat-input', '');
+  await ann.getByLabel('Choose an emoji').click(); await ann.getByLabel('Insert 🎬 emoji').click(); check('Emoji picker inserts', (await ann.inputValue('#chat-input')) === '🎬'); await ann.fill('#chat-input', '');
   await ann.locator('.chat-message', { hasText: 'hello there' }).getByLabel('Delete message').click();
   check('Delete reaches others', await until(async () => !(await host.getByText('hello there').count())));
   await host.click('#sidebar-toggle-btn'); check('Sidebar closes on desktop', !(await host.locator('.sidebar').isVisible()));
@@ -135,7 +136,7 @@ async function room(browser, errors) {
 
   // More menu
   await menu(ann, 'Audio only'); check('Audio only (viewer) covers the picture', (await ann.locator('.audio-only-cover').isVisible()) && !(await video(ann)).on); await menu(ann, 'Audio only');
-  await menu(ann, 'Stream details'); check('Stream details show real numbers', await until(async () => { const t = await ann.locator('.stats-grid').innerText(); return !/\n0 kbps/.test(t) && /\d+×\d+/.test(t) && !/\n0 fps/.test(t); }, 12000), await ann.locator('.stats-grid').innerText()); await ann.getByTitle('Close Diagnostics').click();
+  await menu(ann, 'Stream details'); check('Stream details show real numbers', await until(async () => { const t = await ann.locator('.stats-grid').innerText(); return !/\n0 kbps/.test(t) && /\d+×\d+/.test(t) && !/\n0 fps/.test(t); }, 12000), await ann.locator('.stats-grid').innerText()); await ann.getByLabel('Close stream details').click();
   await menu(host, /Record to this device/); await sleep(2500);
   const [dl] = await Promise.all([host.waitForEvent('download', { timeout: 8000 }).catch(() => null), host.getByLabel('Stop recording').click()]);
   check('Recording downloads a file with content', dl && require('fs').statSync(await dl.path()).size > 5000);
@@ -146,7 +147,7 @@ async function room(browser, errors) {
   await ann.evaluate(() => document.activeElement?.blur()); await ann.keyboard.press('p'); check('P opens picture in picture', await until(() => ann.evaluate(() => !!document.pictureInPictureElement), 3000)); await ann.keyboard.press('p');
   await ann.click('#fullscreen-btn'); check('Fullscreen enters', await until(() => ann.evaluate(() => !!document.fullscreenElement), 3000)); await ann.keyboard.press('f'); check('F leaves fullscreen', await until(() => ann.evaluate(() => !document.fullscreenElement), 3000));
   await ann.getByLabel('Toggle live captions').click(); check('Captions switch on', await until(() => ann.locator('[data-testid=captions]').count(), 5000), await ann.evaluate(() => JSON.stringify({ pressed: document.querySelector('[aria-label="Toggle live captions"]')?.getAttribute('aria-pressed'), audio: document.querySelector('#main-video').srcObject?.getAudioTracks().length }))); await ann.getByLabel('Toggle live captions').click();
-  await ann.getByLabel('Select Light Theme').click(); check('Theme switches', (await ann.evaluate(() => document.documentElement.dataset.theme)) === 'light'); await ann.getByLabel('Select Dark Theme').click();
+  await ann.getByLabel('Switch to light theme').click(); check('Theme switches', (await ann.evaluate(() => document.documentElement.dataset.theme)) === 'light'); await ann.getByLabel('Switch to dark theme').click();
 
   // Browser's own "Stop sharing" bar
   await host.evaluate(() => { const t = window.__screen.getVideoTracks()[0]; t.stop(); t.dispatchEvent(new Event('ended')); });
@@ -170,10 +171,11 @@ async function room(browser, errors) {
   // Kick, transfer, close
   await host.click('#tab-people').catch(() => {});
   await host.getByLabel('Kick Ben from the room').click(); check('Kick removes the viewer and says so', await until(() => ben.getByText('You were removed').isVisible())); await sleep(1500); check('…and the others keep their picture after the key change', await until(() => playing(ann)));
+  await cutLine(ben); await sleep(4000); check('…and a dropped connection does not put Ben back', !(await host.getByLabel('Kick Ben from the room').count()));
   await host.getByLabel('Make Ann the new host').click(); check('Transfer: Ann can share', await until(() => ann.locator('#share-screen-btn').isVisible(), 15000)); check('…the old host cannot', !(await host.locator('#share-screen-btn').count()));
   await sleep(1500); await ann.click('#share-screen-btn'); check('New host’s stream reaches the old host', await until(() => playing(host), 25000));
-  await ann.getByRole('button', { name: 'Stop Room' }).click(); await ann.locator('.modal-card, [role=dialog], [role=alertdialog]').getByRole('button', { name: 'Stop Room' }).click();
-  check('Stop Room ends it for everyone', await until(() => host.getByText('The host has ended the room').first().isVisible()));
+  await ann.locator('.leave-room-btn').click(); await ann.locator('.modal-card, [role=dialog], [role=alertdialog]').getByRole('button', { name: 'End room' }).click();
+  check('End room ends it for everyone', await until(() => host.getByText('The host has ended the room').first().isVisible()));
   await enter(ann, link, 'Ann'); check('A closed room cannot be re-entered', await until(() => ann.getByText(/Room not found/).first().isVisible()));
 }
 
@@ -181,14 +183,14 @@ const tiles = (p) => p.evaluate(() => [...document.querySelectorAll('.meet-tile 
 async function meet(browser, errors) {
   const id = `c${MODE}${Date.now().toString(36)}`;
   const cat = await newPage(browser, 'cat', errors); const dan = await newPage(browser, 'dan', errors); const eve = await newPage(browser, 'eve', errors, { denied: true });
-  await cat.goto(`${APP}/meet`); await cat.getByLabel('Meeting code or link').fill('not a code!!'); await cat.getByLabel('Join meeting').click(); check('Meet: bad code is explained', await cat.getByText('does not look like').isVisible());
-  await cat.getByLabel('Meeting code or link').fill(`${APP}/meet/${id}?x=1`); await cat.getByLabel('Join meeting').click(); await cat.getByLabel('Your display name').fill('Cat');
-  await cat.getByRole('button', { name: /Test Camera/ }).click();
+  await cat.goto(`${APP}/meet`); await cat.locator('#meet-code').fill('not a code!!'); await cat.getByRole('button', { name: 'Join', exact: true }).click(); check('Meet: bad code is explained', await cat.getByText('does not look like').isVisible());
+  await cat.locator('#meet-code').fill(`${APP}/meet/${id}?x=1`); await cat.getByRole('button', { name: 'Join', exact: true }).click(); await cat.getByLabel('Your display name').fill('Cat');
+  await cat.getByRole('button', { name: /Test camera/ }).click();
   check('Lobby preview shows the camera', await until(() => cat.evaluate(() => { const v = document.querySelector('.meet-lobby-video video'); return v.videoWidth > 0 && getComputedStyle(v).visibility === 'visible'; })));
-  await cat.getByLabel('Mute microphone').click(); await cat.getByRole('button', { name: 'Join Now' }).click();
+  await cat.getByLabel('Mute microphone').click(); await cat.getByRole('button', { name: 'Join now' }).click();
   check('Muted in the lobby stays muted in the call', await until(() => cat.getByLabel('Unmute microphone').isVisible()));
   check('Alone: invite button copies the link', await (async () => { await cat.getByRole('button', { name: 'Copy invite link' }).click(); return (await cat.evaluate(() => navigator.clipboard.readText())).endsWith(`/meet/${id}`); })());
-  for (const [p, n] of [[dan, 'Dan'], [eve, 'Eve']]) { await p.goto(`${APP}/meet/${id}`); await p.getByLabel('Your display name').fill(n); await p.getByRole('button', { name: 'Join Now' }).click(); await p.locator('.meet-controlbar').waitFor(); }
+  for (const [p, n] of [[dan, 'Dan'], [eve, 'Eve']]) { await p.goto(`${APP}/meet/${id}`); await p.getByLabel('Your display name').fill(n); await p.getByRole('button', { name: 'Join now' }).click(); await p.locator('.meet-controlbar').waitFor(); }
   check('Meet: everyone connects, including someone with no devices', await until(async () => (await tiles(cat)) >= 2 && (await tiles(dan)) >= 2 && (await tiles(eve)) >= 2, 20000), `${await tiles(cat)},${await tiles(dan)},${await tiles(eve)}`);
   const danTile = cat.locator('.meet-tile', { hasText: 'Dan' });
   await dan.getByLabel('Turn off camera').click(); check('Camera off shows the initial to others', await until(() => danTile.locator('.meet-tile-avatar-fallback').isVisible()));
@@ -200,7 +202,7 @@ async function meet(browser, errors) {
   await eve.getByLabel('Share screen').click(); // no camera: hardest case
   const eveTile = cat.locator('.meet-tile', { hasText: 'Eve' });
   check('Screen share works without a camera', await until(() => eveTile.locator('video').evaluate((v) => v.videoWidth > 320 && getComputedStyle(v).visibility === 'visible'), 15000));
-  await cat.getByRole('button', { name: 'Leave meeting' }).click(); await cat.goto(`${APP}/meet/${id}`); await cat.getByRole('button', { name: 'Join Now' }).click();
+  await cat.getByRole('button', { name: 'Leave meeting' }).click(); await cat.goto(`${APP}/meet/${id}`); await cat.getByRole('button', { name: 'Join now' }).click();
   check('Joining mid-share shows the screen', await until(() => eveTile.locator('video').evaluate((v) => v.videoWidth > 320 && getComputedStyle(v).visibility === 'visible'), 20000));
   await cutLine(dan); await until(() => dan.getByText('Connection lost').isVisible(), 4000); await until(async () => !(await dan.getByText('Connection lost').count())); check('Dropped line in Meet: everyone sees each other again', await until(async () => (await cat.locator('.meet-tile').count()) === 3 && (await tiles(cat)) >= 2 && (await tiles(dan)) >= 2, 25000), `${await tiles(cat)},${await tiles(dan)}`);
   await eve.getByLabel('Stop sharing screen').click(); check('Screen share stops', await until(() => eveTile.locator('.meet-tile-avatar-fallback').isVisible()));

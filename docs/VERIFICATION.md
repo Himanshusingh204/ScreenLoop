@@ -29,6 +29,15 @@ The production build, served by `client/nginx.conf` with its Content-Security-Po
 
 The SFU runs used LiveKit over TCP, because Docker Desktop's UDP relay on the test machine added 200-860 ms and froze video. Layout was checked at 320, 390, 820, 844x390 and 1366 px. TURN credentials are unit-tested only; no live relay was used.
 
+## After the redesign (2026-12-30)
+| Suite | Result |
+|---|---|
+| Server / client unit tests | 196/196, 103/103 |
+| Every control, peer to peer | 76/76 |
+| Every control, SFU, production build with the headers of `client/nginx.conf` | 77/77 |
+| `e2e/blocked.js`: one viewer and one caller cannot reach LiveKit | 7/7: both see the picture and are seen |
+| `npm run dev:phone` over https on the Wi-Fi address (Chrome, phone size) | Joins a room |
+
 ## Bugs that only live testing found
 1. `docker-compose.yml` could never start LiveKit (`LIVEKIT_KEYS` needs `key: secret` with a space); also handed browsers an unreachable container hostname.
 2. Meet mesh fallback missed peers depending on join order.
@@ -43,4 +52,6 @@ The SFU runs used LiveKit over TCP, because Docker Desktop's UDP relay on the te
 4 synthetic clips (3 voices, WebGPU and WASM, one noisy): pooled WER 16.4 %. Shows the pipeline works on both backends; not a general accuracy claim.
 
 ## Not verified
+`deploy/docker-compose.prod.yml` has not been started on a server (its Compose and Caddy files validate). No relayed (TURN) connection was tried. A call moving to direct connections half-way was not triggered.
+
 Firefox/Safari/mobile; real network loss/latency; Kubernetes manifests (compose and nginx were run, `deploy/k8s/` was not); more than 3 nodes; the 1 M-user design target.

@@ -3,10 +3,11 @@
 // cinema audio, and track lifecycle management.
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Room, RoomEvent, Track, AudioPresets, ExternalE2EEKeyProvider, isE2EESupported } from 'livekit-client';
+import { Room, RoomEvent, Track, AudioPresets, VideoQuality, ExternalE2EEKeyProvider, isE2EESupported } from 'livekit-client';
 import { CINEMA_AUDIO_PRESET } from '../utils/audioPresets';
 import { requestSfuToken } from '../utils/sfuToken';
 import { QUALITY_PRESETS } from './useWebRTC';
+import { captureCamera } from '../utils/capture';
 
 // Rotated media key, kept for this tab so a refresh after a kick doesn't fall back to the link key
 const keyStore = (roomId) => `media-key-${roomId}`;
@@ -49,6 +50,7 @@ export function useLiveKitRoom({
   // falls back to the URL-fragment key that a removed user still holds.
   const keyStateRef = useRef(null);
   keyStateRef.current ||= loadKeyState(roomId);
+  const dataSaverRef = useRef(false); // applies to later shares too
   const listeningRef = useRef(false); // viewer opted in to described audio (survives the host re-publishing it)
 
   // Keep latest callbacks in refs so the connection effect doesn't re-run
@@ -107,6 +109,7 @@ export function useLiveKitRoom({
           setLocalScreenStream(null);
           setDescribedAvailable(false);
           setDescribing(false);
+          setError('Media server disconnected'); // LiveKit has given up reconnecting: switch to the direct path
         });
 
         lkRoom.on(RoomEvent.LocalTrackUnpublished, (publication) => {
@@ -128,6 +131,7 @@ export function useLiveKitRoom({
           if (track.source === Track.Source.ScreenShare) {
             console.log('[LiveKit] Subscribed to remote screen share track');
             screen.video = track.mediaStreamTrack;
+            if (dataSaverRef.current) publication.setVideoQuality(VideoQuality.LOW);
             showScreen();
             onScreenTrackSubscribedRef.current?.(participant);
           } else if (track.source === Track.Source.Microphone) {
@@ -192,10 +196,34 @@ export function useLiveKitRoom({
   }, [socket, roomId, name, isHost, enabled, e2eeKey, sessionId]);
 
   // Start Screen Sharing with Cinema Audio
-  const startScreenShare = useCallback(async (quality = '1080p') => {
+  const startScreenShare = useCallback(async (quality = '1080p', { camera = null } = {}) => {
     const local = roomRef.current?.localParticipant;
     if (!local) throw new Error('LiveKit room is not connected');
     const { width, height, frameRate, maxBitrate } = QUALITY_PRESETS[quality] ?? QUALITY_PRESETS['1080p'];
+    const publish = {
+      // LiveKit's defaults are tuned for slides (15 fps, speech audio); this is film
+      screenShareEncoding: { maxBitrate, maxFramerate: frameRate.ideal },
+      audioPreset: AudioPresets.musicHighQualityStereo,
+      forceStereo: true,
+      dtx: false,
+    };
+
+    if (camera) {
+      // Published under the screen-share sources, so viewers need no second code path
+      const stream = await captureCamera({ width, height, frameRate }, camera);
+      try {
+        for (const track of stream.getTracks()) {
+          if (track.kind === 'video') track.contentHint = 'motion';
+          await local.publishTrack(track, { ...publish, source: track.kind === 'video' ? Track.Source.ScreenShare : Track.Source.ScreenShareAudio });
+        }
+      } catch (err) {
+        stream.getTracks().forEach((t) => t.stop());
+        throw err;
+      }
+      setLocalScreenStream(stream);
+      setIsSharing(true);
+      return stream;
+    }
 
     await local.setScreenShareEnabled(
       true,
@@ -204,20 +232,31 @@ export function useLiveKitRoom({
         resolution: { width: width.ideal, height: height.ideal, frameRate: frameRate.ideal },
         selfBrowserSurface: 'include',
         systemAudio: 'include',
+        contentHint: 'motion', // on a weak link lower the resolution, never the frame rate
       },
-      // LiveKit's defaults are tuned for slides (15 fps, speech audio); this is film
-      {
-        screenShareEncoding: { maxBitrate, maxFramerate: frameRate.ideal },
-        audioPreset: AudioPresets.musicHighQualityStereo,
-        forceStereo: true,
-        dtx: false,
-      }
+      publish
     );
     const tracks = [Track.Source.ScreenShare, Track.Source.ScreenShareAudio]
       .map((src) => local.getTrackPublication(src)?.track?.mediaStreamTrack)
       .filter(Boolean);
-    setLocalScreenStream(new MediaStream(tracks));
+    const stream = new MediaStream(tracks);
+    setLocalScreenStream(stream);
     setIsSharing(true);
+    return stream;
+  }, []);
+
+  // Host: swap the picture (front/back camera) without re-publishing
+  const replaceVideoTrack = useCallback(async (track) => {
+    const pub = roomRef.current?.localParticipant?.getTrackPublication(Track.Source.ScreenShare);
+    await pub?.track?.replaceTrack(track, true);
+    setLocalScreenStream((s) => new MediaStream([track, ...(s?.getAudioTracks() ?? [])]));
+  }, []);
+
+  // Viewer: take the half-size layer to save mobile data
+  const setDataSaver = useCallback((on) => {
+    dataSaverRef.current = on;
+    roomRef.current?.remoteParticipants.forEach((p) =>
+      p.getTrackPublication(Track.Source.ScreenShare)?.setVideoQuality(on ? VideoQuality.LOW : VideoQuality.HIGH));
   }, []);
 
   // Stop Screen Sharing
@@ -270,6 +309,8 @@ export function useLiveKitRoom({
     remoteScreenStream,
     isSharing,
     startScreenShare,
+    replaceVideoTrack,
+    setDataSaver,
     stopScreenShare,
   };
 }

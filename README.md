@@ -39,8 +39,9 @@ Rooms live in server memory and disappear when they end. There are no accounts a
 
 | Area | Included |
 |---|---|
-| Picture and sound | 1080p, 720p and 480p presets, stereo film sound without speech filters, volume boost, audio-only mode, picture in picture |
+| Picture and sound | 1440p, 1080p and 720p presets, stereo film sound without speech filters, volume boost, audio-only mode, picture in picture |
 | Together | Shared pause and resume, chat with edit and delete, reactions, laser pointer, drawing on the screen |
+| Phones | Film on top with chat below, camera hosting with front and back switch, data saver, quick reconnect after unlocking |
 | Host tools | Room PIN, host-only controls, remove or block someone, hand over the room, end it for everyone, record to your own device |
 | Accessibility | Live captions with optional English translation, described-audio track, keyboard shortcuts, light and dark themes |
 | Recovery | Dropped connections re-join by themselves; a host who refreshes gets the room back |
@@ -134,6 +135,8 @@ cd client && npm install && npm run dev
 
 Open http://localhost:5173, create a room, and open the invite link in a second window. This uses peer-to-peer media. To run LiveKit as well, use `docker compose up`.
 
+To try it on a phone, run `npm run dev:phone` in `client/` instead of `npm run dev` and open the https Wi-Fi address it prints. To host it yourself with HTTPS and a relay, see [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Configuration
 
 Copy the `.env.example` files. Everything is optional for local use.
@@ -164,8 +167,8 @@ Limits and the full list are in [DEPLOYMENT.md](DEPLOYMENT.md), along with steps
 ## Tests
 
 ```bash
-cd server && npm test      # 195 tests
-cd client && npm test      # 97 tests
+cd server && npm test
+cd client && npm test
 cd e2e && npm install && node controls.js   # needs Chrome and the app running
 ```
 
@@ -175,10 +178,13 @@ cd e2e && npm install && node controls.js   # needs Chrome and the app running
 
 ```
 client/     website (React)
+  src/pages/       Room, MeetRoom, and site/ for the website pages
+  src/components/  room/, meet/, site/, ui/, icons/
+  src/styles/      tokens, base, site, room, meet
 server/     signaling server (Node.js)
 e2e/        browser tests and screenshot script
 loadtest/   connection load test and results
-deploy/     nginx, multi-node Compose, Kubernetes
+deploy/     HTTPS self-hosting (Caddy), multi-node Compose, Kubernetes
 docs/       system design, threat model, verification, case study
 ```
 

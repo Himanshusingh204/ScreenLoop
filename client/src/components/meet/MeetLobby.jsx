@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Microphone, MicrophoneSlash, VideoCamera } from '../icons';
+import LogoBrand from '../ui/LogoBrand';
+import { Microphone, MicrophoneSlash, VideoCamera, VideoCameraSlash } from '../icons';
 
 export default function MeetLobby({
   meetId,
@@ -56,9 +57,7 @@ export default function MeetLobby({
 
   return (
     <div className="meet-lobby">
-      <Link to="/meet" className="join-brand" aria-label="Back to Screenloop Meet">
-        Screenloop <span className="join-brand-sub">Meet</span>
-      </Link>
+      <Link to="/meet" className="logo join-brand" aria-label="Back to Screenloop video calls"><LogoBrand /></Link>
       <div className="meet-lobby-card">
         {/* Video Preview Box */}
         <div className="meet-lobby-video">
@@ -66,7 +65,7 @@ export default function MeetLobby({
           {!(localStream && cameraOn) && (
             <div className="meet-tile-avatar-fallback">
               <span>{name ? name.charAt(0).toUpperCase() : '?'}</span>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              <span>
                 {localStream ? 'Camera off' : 'Preview off'}
               </span>
             </div>
@@ -86,24 +85,20 @@ export default function MeetLobby({
               aria-label={cameraOn ? 'Turn off camera' : 'Turn on camera'}
               title={cameraOn ? 'Turn Off Camera' : 'Turn On Camera'}
             >
-              <VideoCamera size={22} weight={cameraOn ? 'regular' : 'fill'} />
+              {cameraOn ? <VideoCamera size={22} /> : <VideoCameraSlash size={22} />}
             </button>
           </div>
         </div>
 
         {/* Join Configuration Form */}
         <div className="meet-lobby-form">
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-            Join Meeting
-          </h2>
-          <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: 'var(--space-4)' }}>
-            Room ID: <strong style={{ color: 'var(--meet-accent, #60a5fa)' }}>{meetId}</strong>
-          </p>
+          <h1>Ready to join?</h1>
+          <p className="form-note">Call {meetId}</p>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             <input
+              className="input"
               type="text"
-              placeholder="Enter your name"
+              placeholder="Your name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={30}
@@ -114,6 +109,7 @@ export default function MeetLobby({
             {/* Device Selectors */}
             {devices.cameras?.length > 1 && (
               <select
+                className="input"
                 value={selectedCamera}
                 onChange={(e) => pick(onSelectCamera, e.target.value, selectedMic)}
                 aria-label="Select Camera"
@@ -129,6 +125,7 @@ export default function MeetLobby({
 
             {devices.mics?.length > 1 && (
               <select
+                className="input"
                 value={selectedMic}
                 onChange={(e) => pick(onSelectMic, selectedCamera, e.target.value)}
                 aria-label="Select Microphone"
@@ -144,37 +141,32 @@ export default function MeetLobby({
 
             {joinError && <p className="meet-inline-error" role="alert">{joinError}</p>}
             {!connected && (
-              <p role="status" style={{ fontSize: '0.8rem', margin: 0 }}>Connecting to the server… after a quiet spell this can take up to a minute.</p>
+              <p role="status" className="form-note">Waking the server. After a quiet spell this can take up to a minute.</p>
             )}
             {permissionError && (
-              <p style={{ color: 'var(--warning, #f59e0b)', fontSize: '0.8rem', margin: 0 }}>
-                {permissionError}
-              </p>
+              <p className="form-note" role="status">{permissionError}</p>
             )}
 
-            <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+            <div className="meet-lobby-actions">
               {!localStream && canShare && (
                 <button
                   type="button"
-                  className="btn btn-secondary btn-md"
+                  className="btn btn-secondary"
                   onClick={() => handleStartPreview(selectedCamera, selectedMic)}
                   disabled={busy}
-                  style={{ flex: 1 }}
                 >
-                  Test Camera &amp; Mic
+                  Test camera and mic
                 </button>
               )}
               <button
                 type="button"
-                className="btn btn-primary btn-md"
+                className="btn btn-primary"
                 onClick={handleJoin}
                 disabled={!name.trim() || busy}
-                style={{ flex: 1 }}
               >
-                {busy ? 'Starting…' : 'Join Now'}
+                {busy ? 'Starting…' : 'Join now'}
               </button>
             </div>
-          </div>
         </div>
       </div>
     </div>

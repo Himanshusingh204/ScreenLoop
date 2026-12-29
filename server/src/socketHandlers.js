@@ -413,6 +413,14 @@ function registerHandlers(socket, io) {
     });
   });
 
+  // A viewer who cannot reach the media server asks the host for a direct stream
+  socket.on('webrtc:need-offer', ({ roomId }) => {
+    const m = requireRoomMember(socket, roomId);
+    if (!m || m.room.hostId === socket.id) return;
+    if (!checkSpam(socket)) return;
+    io.to(m.room.hostId).emit('webrtc:need-offer', { fromId: socket.id });
+  });
+
   // WebRTC: Stop Stream (host ended the share)
   socket.on('webrtc:stop', ({ roomId }) => {
     if (!requireHost(socket, roomId)) return;

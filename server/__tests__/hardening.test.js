@@ -64,6 +64,18 @@ describe('host-only actions', () => {
     expect(sent.map((s) => s.event)).toEqual(['webrtc:offer']);
   });
 
+  it('a guest without the media server can ask the host, and only the host, for a direct stream', () => {
+    const { make, host, sent } = setup('ho-direct');
+    const guest = make('ho-direct-g');
+    fire(guest, 'room:join', { roomId: 'ho-direct', name: 'G' });
+    sent.length = 0;
+    fire(guest, 'webrtc:need-offer', { roomId: 'another-room' });
+    fire(host, 'webrtc:need-offer', { roomId: 'ho-direct' });
+    expect(sent).toHaveLength(0);
+    fire(guest, 'webrtc:need-offer', { roomId: 'ho-direct' });
+    expect(sent.map((s) => s.event)).toEqual(['webrtc:need-offer']);
+  });
+
   it.each([['sync:play', {}], ['sync:pause', {}], ['sync:seek', { time: 1 }]])('%s from a guest is refused once host-only is on', (event, extra) => {
     const roomId = `pc-${event.slice(5)}`;
     const { make, host } = setup(roomId);

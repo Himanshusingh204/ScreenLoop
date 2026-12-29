@@ -53,7 +53,7 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
       let enc = false;
       if (roomKey) {
         const encrypted = await encryptMessage(payload, roomKey);
-        if (!encrypted) return addToast('❌ Message not sent: it could not be encrypted.'); // never fall back to plain text
+        if (!encrypted) return addToast('Message not sent: it could not be encrypted.'); // never fall back to plain text
         payload = encrypted;
         enc = true;
       }
@@ -80,7 +80,7 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
       let enc = false;
       if (roomKey) {
         const encrypted = await encryptMessage(payload, roomKey);
-        if (!encrypted) return addToast('❌ Edit not saved: it could not be encrypted.');
+        if (!encrypted) return addToast('Edit not saved: it could not be encrypted.');
         payload = encrypted;
         enc = true;
       }
@@ -156,15 +156,15 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
     };
 
     const onSyncPlay = ({ name }) => {
-      addToast(`▶️ ${name} resumed playback`);
+      addToast(`${name} resumed playback`);
     };
 
     const onSyncPause = ({ name }) => {
-      addToast(`⏸ ${name} paused the movie`);
+      addToast(`${name} paused the movie`);
     };
 
     const onSyncSeek = ({ name, time }) => {
-      addToast(`⏩ ${name} seeked to ${Math.floor(time)}s`);
+      addToast(`${name} seeked to ${Math.floor(time)}s`);
     };
 
     const onChatMessage = async ({ id, name, text, timestamp, socketId, enc }) => {
@@ -211,12 +211,12 @@ export function useRoom({ socket, roomId, myName, isHost, roomKey, onInitiateOff
 
     const onHostOnlyChanged = ({ enabled }) => {
       setHostOnlyControls(enabled);
-      addToast(enabled ? '🔒 Host-only controls enabled' : '🔓 Everyone can control playback');
+      addToast(enabled ? 'Host-only controls enabled' : 'Everyone can control playback');
     };
 
     const onPromotedToHost = ({ message }) => {
       setIsActualHost(true);
-      addToast(`👑 ${message}`);
+      addToast(`${message}`);
     };
 
     const onParticipantsUpdated = (p) => {

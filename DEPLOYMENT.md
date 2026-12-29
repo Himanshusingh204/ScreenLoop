@@ -55,6 +55,26 @@ npm run dev
 ```
 Open **[http://localhost:5173](http://localhost:5173)** in your browser!
 
+### 4. Try It on Your Phone
+Phones only allow the camera, microphone and encryption over HTTPS, also on your own Wi-Fi. A plain `http://192.168.x.x` address looks broken for that reason.
+```bash
+npm run dev:server                      # terminal 1
+npm run dev:phone --prefix client       # terminal 2
+```
+Open the `https://192.168.x.x:5173` address that Vite prints. If it lists several, take the Wi-Fi one: VPN addresses such as `26.x` are refused by the server (it logs "Blocked origin"). The certificate is made on your computer, so the phone shows a warning once; continue past it. The page forwards signaling itself, so nothing else needs configuring.
+
+---
+
+## 🔒 Self-Hosting with HTTPS (one server)
+`deploy/docker-compose.prod.yml` runs the site, signaling, LiveKit and a TURN relay behind Caddy, which obtains and renews the certificates.
+1. Point two DNS records at the server: `watch.example.com` and `livekit.watch.example.com`.
+2. `cp deploy/.env.example deploy/.env` and fill it in.
+3. Open the ports listed at the top of the compose file.
+4. `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build`
+
+### Relay
+Without LiveKit or a TURN relay, people on many mobile and office networks cannot connect. Run the `coturn` service above, or use a TURN provider that supports shared-secret (`use-auth-secret`) credentials, then set `TURN_URLS` and `TURN_SECRET` on the signaling server.
+
 ---
 
 ## 🐳 Option 1: 1-Command Docker Deployment (Full Stack)

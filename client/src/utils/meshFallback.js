@@ -4,3 +4,8 @@
 export function pendingOffers(selfId, peerIds, offered) {
   return peerIds.filter((id) => selfId < id && !offered.has(id));
 }
+
+/** Lower ids would normally offer to us, but they may still be on the SFU and not know that we left it: ask them. */
+export function pendingRequests(selfId, peerIds, asked) {
+  return peerIds.filter((id) => id < selfId && !asked.has(id));
+}

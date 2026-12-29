@@ -14,3 +14,10 @@ services:
         value: "true"
       - key: ALLOWED_ORIGIN
         value: https://screen-loop.vercel.app
+      - key: NODE_ENV
+        value: production
+      # Phones on mobile data often need a relay. Set these in the Render dashboard (see DEPLOYMENT.md, "Relay").
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_SECRET
+        sync: false

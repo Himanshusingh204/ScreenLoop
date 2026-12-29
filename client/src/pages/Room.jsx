@@ -34,13 +34,11 @@ import {
 
 import { fireRoomLaunchConfetti, addRecentRoom, setTurnServers } from '../utils';
 import { isShortcut } from '../utils/shortcuts';
+import { SERVER_URL } from '../utils/serverUrl';
+import { canShareScreen, captureCamera } from '../utils/capture';
+import { QUALITY_PRESETS } from '../hooks/useWebRTC';
+import { useAppHeight } from '../hooks/useAppHeight';
 import { CornersIn } from '../components/icons';
-
-const SERVER_URL =
-  import.meta.env.VITE_SERVER_URL ||
-  (import.meta.env.DEV
-    ? 'http://localhost:4000'
-    : (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'));
 
 const sessionKey = (roomId) => `room-session-${roomId}`;
 
@@ -64,9 +62,19 @@ export default function Room() {
   const [modalError, setModalError] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(
-    () => window.matchMedia('(min-width: 768px) and (min-height: 501px)').matches
+    () => window.matchMedia('(min-height: 501px)').matches
   );
+  // On a phone held sideways the chat covers the film, so turning the phone closes it
+  useEffect(() => {
+    const sideways = window.matchMedia('(max-height: 500px)');
+    const onChange = () => { if (sideways.matches) setSidebarOpen(false); };
+    sideways.addEventListener('change', onChange);
+    return () => sideways.removeEventListener('change', onChange);
+  }, []);
+  useAppHeight();
   const [isSharing, setIsSharing]   = useState(false);
+  const [cameraFacing, setCameraFacing] = useState(null); // 'environment' | 'user' while a camera is live
+  const [dataSaver, setDataSaverOn] = useState(false);
   const [remoteStream, setRemoteStream] = useState(null);
   const [isActualHost, setIsActualHost] = useState(intendedHost);
 
@@ -130,6 +138,7 @@ export default function Room() {
     } catch { /* storage unavailable — only refresh recovery is lost */ }
   }, [roomId]);
   const forgetJoin = useCallback(() => {
+    joinInfoRef.current = { ...joinInfoRef.current, name: '' }; // or the next reconnect would put a removed person back in
     try {
       sessionStorage.removeItem(sessionKey(roomId));
     } catch { /* ignore */ }
@@ -160,7 +169,7 @@ export default function Room() {
 
   // WebRTC Engine
   const {
-    startScreenShare, sendOfferToViewer,
+    startScreenShare, sendOfferToViewer, replaceVideoTrack,
     handleOffer, handleAnswer, handleIce,
     stopScreenShare, closePeer, localStream, peers,
   } = useWebRTC({
@@ -178,6 +187,8 @@ export default function Room() {
     remoteScreenStream: lkRemoteStream,
     startScreenShare: startLiveKitScreenShare,
     stopScreenShare: stopLiveKitScreenShare,
+    replaceVideoTrack: replaceLiveKitVideoTrack,
+    setDataSaver,
     error: lkError,
     rotateKey: rotateMediaKey,
     e2eeActive,
@@ -242,10 +253,32 @@ export default function Room() {
 
   addToastRef.current = addToast;
 
+  // Direct streams for viewers who cannot reach the media server (strict mobile or office networks).
+  // In peer-to-peer mode the host already offers to everyone, so this matters only while sharing through the SFU.
+  const directViewers = useRef(new Set());
+  const hostSocketId = participants.find((p) => p.isHost)?.socketId;
+  useEffect(() => {
+    if (socket && lkError && phase === 'room' && !isActualHost && hostSocketId) socket.emit('webrtc:need-offer', { roomId });
+  }, [socket, lkError, phase, isActualHost, hostSocketId, sessionId, roomId]);
+  useEffect(() => {
+    if (!socket) return undefined;
+    const onNeedOffer = ({ fromId }) => {
+      directViewers.current.add(fromId);
+      if (lkLocalStream) sendOfferToViewer(fromId, lkLocalStream);
+    };
+    const onLeft = ({ socketId }) => directViewers.current.delete(socketId);
+    socket.on('webrtc:need-offer', onNeedOffer);
+    socket.on('room:user-left', onLeft);
+    return () => {
+      socket.off('webrtc:need-offer', onNeedOffer);
+      socket.off('room:user-left', onLeft);
+    };
+  }, [socket, lkLocalStream, sendOfferToViewer]);
+
   // Media E2EE: the SFU only ever sees ciphertext; host rotates the key when it removes someone.
   useMediaKeyRotation({ socket, roomId, roomKey, enabled: e2eeActive, isHost: isActualHost, applyKey: rotateMediaKey, keyStateRef: mediaKeyStateRef, participants });
   useEffect(() => {
-    if (e2eeActive) addToast('🔒 Media is end-to-end encrypted');
+    if (e2eeActive) addToast('Media is end-to-end encrypted');
   }, [e2eeActive, addToast]);
 
   // Play audio on new incoming chat messages
@@ -267,14 +300,14 @@ export default function Room() {
   // Network offline alerts
   useEffect(() => {
     if (!isOnline) {
-      addToast('⚠️ Network offline — reconnecting…');
+      addToast('Network offline — reconnecting…');
     }
   }, [isOnline, addToast]);
 
   // Signaling reconnect failure (previously inside the inline connection effect)
   useEffect(() => {
     if (!socket) return;
-    const onFailed = () => addToast('❌ Could not reconnect. Please refresh.');
+    const onFailed = () => addToast('Could not reconnect. Please refresh.');
     socket.io.on('reconnect_failed', onFailed);
     return () => {
       socket.io.off('reconnect_failed', onFailed);
@@ -302,7 +335,7 @@ export default function Room() {
     const onDemoted = ({ message }) => {
       shareEndedRef.current?.({ demoted: true });
       setIsActualHost(false);
-      addToast(`👑 ${message}`);
+      addToast(`${message}`);
     };
     socket.on('room:demoted', onDemoted);
     const onLeft = ({ socketId, newHostId }) => {
@@ -331,7 +364,7 @@ export default function Room() {
         return; // initial connect — handled by auto-rejoin or manual join
       }
       if (!joinInfoRef.current.name) return; // not joined yet
-      addToast('🔄 Reconnected');
+      addToast('Reconnected');
       enterRoom();
     };
     socket.on('connect', handleConnect);
@@ -394,7 +427,7 @@ export default function Room() {
       }
       if (notFound && phaseRef.current !== 'joining' && rejoinTriesRef.current < 5) {
         rejoinTriesRef.current += 1;
-        if (rejoinTriesRef.current === 1) addToast('⏳ Waiting for the host to come back…');
+        if (rejoinTriesRef.current === 1) addToast('Waiting for the host to come back…');
         setTimeout(enterRoom, 2000);
         return;
       }
@@ -402,7 +435,7 @@ export default function Room() {
       setModalError(message);
       setModalLoading(false);
       if (phaseRef.current !== 'joining') {
-        addToast(`❌ ${message}`);
+        addToast(`${message}`);
         if (notFound) setClosedMessage('This room has ended.');
       }
     };
@@ -418,9 +451,8 @@ export default function Room() {
   useEffect(() => {
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: `Screenloop Cinema — Room #${roomId}`,
-        artist: isActualHost ? 'Screenloop (Hosting)' : 'Screenloop (Watching)',
-        album: 'Live P2P Stream',
+        title: 'Watch party',
+        artist: isActualHost ? 'Hosting on Screenloop' : 'Watching on Screenloop',
       });
     }
   }, [roomId, isActualHost]);
@@ -467,8 +499,10 @@ export default function Room() {
     try {
       if (!document.fullscreenElement) {
         // iPhone Safari can only make the video itself fullscreen
-        if (roomRef.current?.requestFullscreen) await roomRef.current.requestFullscreen();
-        else videoRef.current?.webkitEnterFullscreen?.();
+        if (roomRef.current?.requestFullscreen) {
+          await roomRef.current.requestFullscreen();
+          screen.orientation?.lock?.('landscape').catch(() => {}); // Android turns the film sideways; others ignore it
+        } else videoRef.current?.webkitEnterFullscreen?.();
       } else {
         await document.exitFullscreen();
       }
@@ -546,44 +580,71 @@ export default function Room() {
     if (demoted) stopLiveKitScreenShare();
     else socket?.emit('webrtc:stop', { roomId }); // viewers clear the last frame
     setIsSharing(false);
+    setCameraFacing(null);
     setDrawModeActive(false);
     setAudioOnly(false);
-    addToast('🛑 Screen sharing stopped');
+    addToast('Screen sharing stopped');
   };
 
-  const handleShareScreen = useCallback(async (quality = '1080p') => {
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      addToast('📱 This browser cannot share a screen. Host from a computer; phones and tablets can watch.');
-      return;
-    }
+  const handleShare = useCallback(async (quality = '1080p', camera = null) => {
+    const started = camera ? 'Your camera is live' : 'Screen sharing started';
     try {
       // If the SFU is still connecting, wait for it to settle: silently falling back to P2P here would skip the SFU
       // and its media E2EE for the whole session.
       if (sfuStateRef.current.pending) {
-        addToast('⏳ Connecting to the secure media server…');
+        addToast('Connecting to the secure media server…');
         for (let i = 0; i < 100 && sfuStateRef.current.pending; i++) await new Promise((r) => setTimeout(r, 150));
       }
       if (sfuStateRef.current.active) {
-        await startLiveKitScreenShare(quality);
+        const shared = await startLiveKitScreenShare(quality, { camera });
         setIsSharing(true);
-        addToast('🖥 Screen sharing started');
+        for (const id of directViewers.current) await sendOfferToViewer(id, shared);
+        addToast(started);
       } else {
-        await startScreenShare(quality);
+        await startScreenShare(quality, { camera });
         setIsSharing(true);
         const viewers = participants.filter((p) => !p.isHost);
         for (const viewer of viewers) await sendOfferToViewer(viewer.socketId);
-        addToast('🖥 Screen sharing started');
+        addToast(started);
       }
+      setCameraFacing(camera);
     } catch (err) {
       setIsSharing(false);
       // Task 56: Show helpful message for permission denied
       if (err.name === 'NotAllowedError') {
-        addToast('Screen share cancelled. Click Share Screen to pick a window or tab.');
+        addToast(camera
+          ? 'Camera access was refused. Allow it in your browser’s site settings, then try again.'
+          : 'Sharing cancelled. Press Share screen to pick a tab, window or screen.');
       } else {
-        addToast('❌ Could not start screen share: ' + err.message);
+        addToast(`Could not start: ${err.message}`);
       }
     }
   }, [startLiveKitScreenShare, startScreenShare, participants, sendOfferToViewer, addToast]);
+
+  const handleFlipCamera = useCallback(async () => {
+    if (isRecording) { // a recorder cannot change track
+      addToast('Stop the recording before you switch cameras.');
+      return;
+    }
+    const next = cameraFacing === 'user' ? 'environment' : 'user';
+    try {
+      stream?.getVideoTracks().forEach((t) => t.stop()); // phones open one camera at a time
+      const [track] = (await captureCamera(QUALITY_PRESETS[currentQuality], next, false)).getVideoTracks();
+      track.contentHint = 'motion';
+      track.enabled = !audioOnly;
+      replaceVideoTrack(track);
+      if (lkLocalStream) await replaceLiveKitVideoTrack(track);
+      setCameraFacing(next);
+    } catch (err) {
+      console.warn('[camera] flip failed:', err);
+      addToast('The other camera could not be opened. Stop and start the camera again.');
+    }
+  }, [cameraFacing, stream, currentQuality, audioOnly, isRecording, replaceVideoTrack, replaceLiveKitVideoTrack, lkLocalStream, addToast]);
+
+  const handleToggleDataSaver = () => {
+    setDataSaver(!dataSaver);
+    setDataSaverOn(!dataSaver);
+  };
 
   const handleStopShare = useCallback(() => {
     if (lkLocalStream) stopLiveKitScreenShare(); // unpublishing reports back through onLocalShareEnded
@@ -605,7 +666,7 @@ export default function Room() {
     const next = !audioOnly;
     stream?.getVideoTracks().forEach((t) => { t.enabled = !next; });
     setAudioOnly(next);
-    addToast(next ? '🎧 Audio only' : '🎥 Video back on');
+    addToast(next ? 'Audio only' : 'Video back on');
   }, [audioOnly, stream, addToast]);
 
   const handleQualityChange = useCallback((newQuality) => {
@@ -694,6 +755,7 @@ export default function Room() {
             stream={stream}
             isHost={isActualHost}
             audioOnly={audioOnly}
+            mirrored={isActualHost && cameraFacing === 'user'}
             videoRef={videoRef}
           >
             <AnnotationCanvas
@@ -731,7 +793,11 @@ export default function Room() {
             onToggleStats={() => setStatsVisible((s) => !s)}
             drawModeActive={drawModeActive}
             onToggleDrawMode={() => setDrawModeActive((d) => !d)}
-            onShareScreen={handleShareScreen}
+            onShareScreen={canShareScreen() ? handleShare : null}
+            onShareCamera={(quality) => handleShare(quality, 'environment')}
+            onFlipCamera={cameraFacing ? handleFlipCamera : null}
+            dataSaver={dataSaver}
+            onToggleDataSaver={isLiveKitActive && !isActualHost ? handleToggleDataSaver : null}
             onStopShare={handleStopShare}
             onSync={emitSync}
             onToggleFullscreen={toggleFullscreen}
@@ -810,8 +876,8 @@ export default function Room() {
       {reconnecting && (
         <div className="reconnection-overlay" role="alert" aria-live="assertive">
           <div className="reconnection-card">
-            <div className="reconnection-spinner" />
-            <p>Reconnecting… (attempt {reconnectAttempt}/15)</p>
+            <span className="loader" />
+            <p>Connection lost. Reconnecting{reconnectAttempt > 1 ? ` (try ${reconnectAttempt})` : ''}…</p>
           </div>
         </div>
       )}

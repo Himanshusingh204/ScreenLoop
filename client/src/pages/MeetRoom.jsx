@@ -3,8 +3,11 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useMediaDevices } from '../hooks/useMediaDevices';
 import { useMeetRTC } from '../hooks/useMeetRTC';
 import { useMeetLiveKit } from '../hooks/useMeetLiveKit';
-import { pendingOffers } from '../utils/meshFallback';
+import { pendingOffers, pendingRequests } from '../utils/meshFallback';
 import { setTurnServers } from '../utils';
+import { SERVER_URL } from '../utils/serverUrl';
+import { canShareScreen } from '../utils/capture';
+import { useAppHeight } from '../hooks/useAppHeight';
 import { useActiveSpeaker } from '../hooks/useActiveSpeaker';
 import { useSignalingSocket } from '../hooks/useSignalingSocket';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -14,17 +17,8 @@ import MeetControlBar from '../components/meet/MeetControlBar';
 import MeetChatDrawer from '../components/meet/MeetChatDrawer';
 import MeetPeopleDrawer from '../components/meet/MeetPeopleDrawer';
 import MeetReactions from '../components/meet/MeetReactions';
-import { ReactionOverlay } from '../components/ReactionOverlay';
+import { ReactionOverlay } from '../components/room/ReactionOverlay';
 import MeetDeviceModal from '../components/meet/MeetDeviceModal';
-
-// Single canonical signaling URL (must match Room.jsx). VITE_SIGNALING_URL kept
-// as deprecated fallback so existing deploys don't break during migration.
-const SOCKET_URL =
-  import.meta.env.VITE_SERVER_URL ||
-  import.meta.env.VITE_SIGNALING_URL ||
-  (import.meta.env.DEV
-    ? 'http://localhost:4000'
-    : (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'));
 
 const SFU_ENABLED = import.meta.env.VITE_MEET_SFU === 'true';
 
@@ -48,10 +42,11 @@ export default function MeetRoom() {
   const [unread, setUnread] = useState(0);
   const [shareTrack, setShareTrack] = useState(null);
   useWakeLock(!inLobby);
+  useAppHeight();
 
   // Shared signaling connection (Phase 2: useSignalingSocket — socket persists
   // across lobby → call transition so the local stream isn't torn down).
-  const { socket, socketRef, connected } = useSignalingSocket(SOCKET_URL, { room: meetId });
+  const { socket, socketRef, connected } = useSignalingSocket(SERVER_URL, { room: meetId });
 
   const {
     localStream, devices, micOn, cameraOn,
@@ -79,9 +74,18 @@ export default function MeetRoom() {
   // In SFU mode the fallback effect below owns offers. Signals are ALWAYS accepted: a peer that already fell back may
   // offer to us before we noticed our own SFU failure, and dropping that offer would leave the pair disconnected.
   const sendOffer = SFU_ENABLED ? noop : mesh.sendOffer;
-  const handleSignal = mesh.handleSignal;
-  const replaceTrack = (track, kind) => (sfuActive ? sfu.replaceTrack(track, kind) : mesh.replaceTrack(track, kind));
-  const offeredRef = useRef(new Set());
+  const offeredRef = useRef(new Set()); // peers we offered to, or asked for an offer
+  const handleSignal = (payload) => {
+    if (!payload.signalData?.needOffer) return mesh.handleSignal(payload);
+    if (offeredRef.current.has(payload.from)) return undefined;
+    offeredRef.current.add(payload.from);
+    return mesh.sendOffer(payload.from);
+  };
+  // Both: while we are on the SFU, someone who cannot reach it is connected to us over the mesh
+  const replaceTrack = (track, kind) => {
+    if (sfuActive) sfu.replaceTrack(track, kind);
+    mesh.replaceTrack(track, kind);
+  };
   const removePeer = (id) => {
     offeredRef.current.delete(id);
     mesh.removePeer(id);
@@ -194,12 +198,17 @@ export default function MeetRoom() {
   }, [socket, meetId, inLobby, name, navigate]);
 
   // SFU unreachable: reach every peer over the mesh. The lower socket id offers (no glare), including peers who arrive
-  // later. Limitation: a peer whose SFU connected cannot see a peer who fell back (mixed modes don't interoperate).
+  // later. The others are asked to offer, since they may be on the SFU and not know that we are not.
   useEffect(() => {
     if (!SFU_ENABLED || !sfu.failed || !socket?.id) return;
-    pendingOffers(socket.id, participants.map((p) => p.socketId), offeredRef.current).forEach((id) => {
+    const ids = participants.map((p) => p.socketId);
+    pendingOffers(socket.id, ids, offeredRef.current).forEach((id) => {
       offeredRef.current.add(id);
       mesh.sendOffer(id);
+    });
+    pendingRequests(socket.id, ids, offeredRef.current).forEach((id) => {
+      offeredRef.current.add(id);
+      socket.emit('meet:signal', { to: id, signalData: { needOffer: true } });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sfu.failed, participants, socket?.id]);
@@ -261,10 +270,17 @@ export default function MeetRoom() {
     sendState({ cameraOn: on });
   };
 
+  // Phones: jump between the front and back camera
+  const handleFlipCamera = async () => {
+    const i = devices.cameras.findIndex((d) => d.deviceId === cameraId);
+    await handleSwitchDevice('video', devices.cameras[(i + 1) % devices.cameras.length].deviceId);
+  };
+
   const handleSwitchDevice = async (kind, deviceId) => {
     const track = await switchDevice(kind, deviceId);
     if (!track) {
       setNotice('That device could not be opened. It may be in use by another app.');
+      if (kind === 'video' && matchMedia('(pointer: coarse)').matches) sendState({ cameraOn: false }); // the old camera was closed first
       return;
     }
     (kind === 'video' ? setSelectedCamera : setSelectedMic)(deviceId);
@@ -285,10 +301,6 @@ export default function MeetRoom() {
   const handleShareScreen = async () => {
     if (shareTrack) {
       stopShareRef.current();
-      return;
-    }
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      setNotice('This browser cannot share a screen. Try from a computer.');
       return;
     }
     try {
@@ -384,8 +396,9 @@ export default function MeetRoom() {
         isSharing={!!shareTrack}
         onToggleMic={handleToggleMic}
         onToggleCamera={handleToggleCamera}
+        onFlipCamera={devices.cameras.length > 1 && cameraOn && !shareTrack ? handleFlipCamera : null}
         onToggleHand={handleToggleHand}
-        onShareScreen={handleShareScreen}
+        onShareScreen={canShareScreen() ? handleShareScreen : null}
         onToggleReactions={() => setShowReactions(!showReactions)}
         onToggleChat={() => setChatOpen(!chatOpen)}
         onTogglePeople={() => setPeopleOpen(!peopleOpen)}
@@ -421,15 +434,15 @@ export default function MeetRoom() {
       {showInfo && (
         <div className="meet-info-overlay" onClick={() => setShowInfo(false)}>
           <div className="meet-info-card" onClick={e => e.stopPropagation()}>
-            <h2>Meeting Info</h2>
-            <p>Share this link to invite others:</p>
+            <h2>Invite people</h2>
+            <p>Tap the link to copy it:</p>
             <button type="button" className="meet-link" onClick={copyLink}>
-              {copied ? '✓ Link copied!' : `${window.location.host}/meet/${meetId}`}
+              {copied ? 'Link copied' : `${window.location.host}/meet/${meetId}`}
             </button>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <p>
               Audio and video are encrypted in transit. Meet chat passes through the server and is not end-to-end encrypted.
             </p>
-            <button className="btn btn-secondary" style={{ marginTop: 'var(--space-4)' }} onClick={() => setShowInfo(false)}>
+            <button className="btn btn-secondary" onClick={() => setShowInfo(false)}>
               Close
             </button>
           </div>

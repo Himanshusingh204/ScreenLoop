@@ -1,0 +1,16 @@
+# HTTPS for a self-hosted Screenloop. Caddy gets and renews the certificates and redirects http to https by itself.
+{$DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=63072000"
+	# Straight to the server: Caddy sets X-Forwarded-For to the real visitor, which the rate limits rely on
+	handle /socket.io/* {
+		reverse_proxy server:4000
+	}
+	handle {
+		reverse_proxy client:80
+	}
+}
+
+livekit.{$DOMAIN} {
+	reverse_proxy livekit:7880
+}

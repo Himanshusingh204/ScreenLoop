@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - Upcoming
 
+### Redesign and phones (December 2026)
+
+- New design for the website, watch rooms and calls; new pages "How it works" and "Phones, tablets and TVs"; one self-hosted font, no Google Fonts.
+- Phones: camera hosting with front/back switch, film above chat (beside it in landscape), data saver, muted start with "Tap for sound", immediate reconnect after unlocking.
+- One participant who cannot reach the media server no longer loses the picture: the host streams to them directly, and call participants connect to them directly.
+- A call carries on directly between browsers if the media server drops out half-way.
+- Fixed: a removed person was put back in the room by their next reconnect; the film was cropped in short, wide windows; Safari recordings had the wrong file type.
+- Self-hosting with HTTPS (Caddy), LiveKit and a TURN relay: `deploy/docker-compose.prod.yml`. `npm run dev:phone` serves https on the local network.
+- Client folders: `components/{room,meet,site,ui}`, `pages/site`, five stylesheets. `@livekit/components-*` removed.
+
 ### Removed
 
 - Consolidated docs: dropped the unimplemented auth and database proposals, the file-structure guide, the SFU design note and the master-plan files. Their live content moved into `ARCHITECTURE.md` and `docs/SYSTEM_DESIGN.md`.
@@ -54,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ConfirmModal` traps and restores focus, closes on Escape, and is labelled/described for screen readers.
 
 ### Known limitations
-- A plain kick is not a ban (the link is the credential); the host can now opt in to blocking rejoin for the room's lifetime (keyed like the other abuse limits, so people behind one NAT may be blocked too). Meet is not frame-encrypted, and SFU and mesh Meet peers do not interoperate.
+- A plain kick is not a ban (the link is the credential); the host can now opt in to blocking rejoin for the room's lifetime (keyed like the other abuse limits, so people behind one NAT may be blocked too). Meet is not frame-encrypted.
 - `deploy/k8s/` has not been applied to a cluster. Caption accuracy is measured on one clean synthetic clip only.
 
 ### Planned

@@ -37,6 +37,7 @@ export function useScreenRecording(stream) {
       'video/webm;codecs=vp9',
       'video/webm;codecs=vp8',
       'video/webm',
+      'video/mp4', // Safari
     ];
     const mimeType = mimeCandidates.find(
       (m) => typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m)
@@ -55,11 +56,12 @@ export function useScreenRecording(stream) {
       }
       setIsRecording(false);
       setRecordingTime(0);
-      const blob = new Blob(chunks.current, { type: 'video/webm' });
+      const type = recorder.mimeType || 'video/webm';
+      const blob = new Blob(chunks.current, { type });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `screenloop-recording-${Date.now()}.webm`;
+      a.download = `screenloop-recording-${Date.now()}.${type.includes('mp4') ? 'mp4' : 'webm'}`;
       document.body.appendChild(a);
       a.click();
       a.remove();

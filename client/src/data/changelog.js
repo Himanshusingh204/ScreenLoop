@@ -2,6 +2,21 @@
 // Newest release first. Grounded in the project git history and feature batches.
 export const RELEASES = [
   {
+    version: 'v1.5.0',
+    date: 'December 2026',
+    tag: 'Phones and a new look',
+    summary: 'Rebuilt for phones, with a new design and clearer instructions.',
+    items: [
+      'Phones can host by streaming their front or back camera',
+      'Viewers whose network blocks the media server now get the film directly from the host',
+      'Film on top and chat below on phones, clear of the notch and the keyboard',
+      'The film starts without sound instead of not at all, with one tap to turn the sound on',
+      'Faster reconnecting after unlocking a phone or changing networks',
+      'Data saver for viewers on mobile data',
+      'New pages: How it works, and Phones, tablets and TVs',
+    ],
+  },
+  {
     version: 'v1.4.0',
     date: 'Aug 20, 2026',
     tag: 'Site & discovery',

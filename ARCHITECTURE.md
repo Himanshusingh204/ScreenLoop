@@ -103,11 +103,11 @@ Handlers verify the sender is a member of the target room before relaying. The s
 
 `client/src/`
 
-- `pages/` — `Home`, `Room`, `MeetLanding`, `MeetRoom`, and info pages (`Features`, `Security`, `About`, `Help`, `Privacy`, `Terms`, `Accessibility`, `Changelog`, `Roadmap`, `Contact`, `NotFound`).
-- `components/` — shared UI (`SiteHeader`, `SiteFooter`, `ControlBar`, `VideoPlayer`, `ChatSidebar`, `ShareModal`, `JoinModal`, `AnnotationCanvas`, `StatsOverlay`, …) and `components/meet/` for the Meet UI.
-- `hooks/` — `useSignalingSocket`, `useRoom`, `useLiveKitRoom`, `useWebRTC`, `useWebRTCStats`, `useMeetRTC`, `useMediaDevices`, `useActiveSpeaker`, `useScreenRecording`, `useWakeLock`, `useNetworkStatus`, `useSoundEffects`, `useScrollReveal`.
-- `utils/` — `crypto` (AES-GCM), `audioPresets`, `audioBooster`, `roomId`, `sanitizer`, `linkify`, `recentRooms`, `formatTime`, `webrtcConfig` (ICE/TURN), `confetti`, `sfxSynth`, `viewTransition`.
-- `styles/` — vanilla CSS with design tokens in `tokens.css`; no CSS framework.
+- `pages/` — `Room` and `MeetRoom` (the app itself); `pages/site/` holds the website: `Home`, `HowItWorks`, `Devices`, `Features`, `MeetLanding`, `Security`, `Help` and the rest. Routes and page titles are one table in `App.jsx`.
+- `components/` — `room/` (watch room), `meet/` (video calls), `site/` (header, footer, page sections, `Reveal` and `RisingText` animations), `ui/` (dialogs, toast, loader, theme), `icons/`.
+- `hooks/` — `useSignalingSocket`, `useRoom`, `useLiveKitRoom`, `useWebRTC`, `useWebRTCStats`, `useMeetRTC`, `useMediaDevices`, `useActiveSpeaker`, `useScreenRecording`, `useWakeLock`, `useNetworkStatus`, `useSoundEffects`, `useLaunchRoom`, `useAppHeight` (keeps the layout above a phone's keyboard).
+- `utils/` — `crypto` (AES-GCM), `audioPresets`, `audioBooster`, `roomId`, `sanitizer`, `linkify`, `recentRooms`, `formatTime`, `webrtcConfig` (ICE/TURN), `confetti`, `sfxSynth`, `capture` (screen or phone camera), `serverUrl` (which signaling address to use).
+- `styles/` — `tokens`, `base`, `site`, `room`, `meet`; plain CSS, no framework.
 - `data/` — `changelog.js`, `roadmap.js` feeding the public pages.
 
 ## 6. Encryption Model

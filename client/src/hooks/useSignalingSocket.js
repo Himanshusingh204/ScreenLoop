@@ -17,7 +17,7 @@ export function useSignalingSocket(
     reconnection = true,
     reconnectionDelay = 1000,
     reconnectionAttempts = 15,
-    onReconnectFailedMessage = '❌ Could not reconnect. Please refresh.',
+    onReconnectFailedMessage = 'Could not reconnect. Please refresh.',
     onReconnectFailed = null,
     room = null, // sent as ?room= so the load balancer can pin a room to one node
   } = options;
@@ -74,7 +74,24 @@ export function useSignalingSocket(
     s.io.on('reconnect', handleReconnect);
     s.io.on('reconnect_failed', handleFailed);
 
+    // Phones: an unlocked screen or a switch between Wi-Fi and mobile data should reconnect now, not after a timeout
+    const reconnectNow = () => {
+      s.disconnect(); // connect() alone does nothing while socket.io waits between two tries
+      s.connect();
+    };
+    const wake = () => {
+      if (document.visibilityState === 'visible' && !s.connected) reconnectNow();
+    };
+    const handleOnline = () => {
+      if (s.connected) s.io.engine?.close(); // this connection belonged to the previous network
+      else reconnectNow();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', handleOnline);
+
     return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', handleOnline);
       s.off('connect', handleConnect);
       s.off('disconnect', handleDisconnect);
       s.io.off('reconnect_attempt', handleAttempt);

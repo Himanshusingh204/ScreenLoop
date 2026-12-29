@@ -13,7 +13,7 @@ async function join(ctx, name) {
   page.on('console', (m) => { if (/SFU|fall/i.test(m.text())) log(`  [${name}]`, m.text().slice(0, 120)); });
   await page.goto(`${APP}/meet/${ROOM}`);
   await page.getByLabel('Your display name').fill(name);
-  await page.getByRole('button', { name: 'Join Now' }).click();
+  await page.getByRole('button', { name: 'Join now' }).click();
   return page;
 }
 

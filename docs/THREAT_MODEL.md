@@ -36,14 +36,15 @@ Honest-but-curious operator assumption: whoever runs signaling usually also runs
 | D3 | One bad caption window kills captions | Only a failed model load is fatal; bad windows are skipped. Worker backlog capped at 2. | Unit |
 | D4 | Redis outage | Adapter has error listeners; node keeps serving local sockets. | Unit |
 | E1 | Guest acts as host (sync, kick, rekey) | Host checks server-side on every privileged event. | Unit |
+| E3 | Member asks for a direct stream (`webrtc:need-offer`) to spy or flood the host | Room members only, rate limited, sent only to that room's host; the member could already watch. The two see each other's IP address, as in any P2P call. | Unit |
 | E2 | XSS via names / chat / captions | Text-only rendering, `sanitizeText`, 500-char caps; CSP restricts scripts (`'wasm-unsafe-eval'` added only for the caption model). | Unit |
 
 ## Known limitations (accepted, documented)
-1. **A kick is not a ban.** The link is the credential: a removed user who rejoins with the full link is given the current key. Banning without accounts would need an IP/device ban list with NAT collateral damage.
+1. **A kick alone is not a ban.** The link is the credential: a removed user who rejoins with the full link is given the current key. The host can also choose to block them, which refuses their network address for the life of the room; that can hit others behind the same address, and a different network gets around it.
 2. **The signaling server can see who is in which room** (names, socket ids, public keys) and can deny service. It cannot read media or chat, or forge media keys.
 3. **First-use trust:** if a room link is shared without its `#key`, that room is not end-to-end encrypted for the keyless joiner (they see nothing, but also protect nothing).
 4. **Browsers without insertable-streams support** cannot decode an encrypted stream.
-5. **Mixed Meet modes** (SFU vs mesh fallback) do not interoperate; Meet frames are not E2EE-encrypted.
+5. **Meet frames are not end-to-end encrypted.** A participant who cannot reach the SFU connects directly to the others, so they learn each other's IP address.
 6. **Static TURN values (`VITE_TURN_*`) are public** in the client bundle; use `TURN_SECRET`, whose credentials expire. **UDP exposure** is whatever LiveKit exposes; deploy LiveKit with TLS and restricted UDP ranges in production.
 7. **Dependency risk:** `npm audit` is run in CI (see `.github/workflows/ci.yml`). Shipped client packages have 0 known advisories (2026-12-23); the open ones are in build and test tools (vite, vitest, jsdom).
 

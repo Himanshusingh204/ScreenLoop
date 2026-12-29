@@ -39,8 +39,8 @@ ScreenLoop follows a modern, decoupled client/server architecture:
 ScreenLoop/
 ├── client/              # React 18 frontend (Vite, Phosphor Icons, Canvas Confetti)
 │   ├── src/
-│   │   ├── components/  # Reusable UI widgets (SiteHeader, ControlBar, meet/, etc.)
-│   │   ├── pages/       # Route views (Home, Room, Features, Security, etc.)
+│   │   ├── components/  # room/, meet/, site/, ui/, icons/
+│   │   ├── pages/       # Room, MeetRoom; site/ has the website pages
 │   │   ├── hooks/       # Custom React hooks (useLiveKitRoom, useWebRTC, useMeetRTC, etc.)
 │   │   ├── utils/       # Helper functions & pure business logic
 │   │   └── styles/      # Vanilla CSS design system

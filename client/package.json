@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:phone": "vite --mode phone",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -15,9 +16,8 @@
     "format:check": "prettier --check src/"
   },
   "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@huggingface/transformers": "^4.3.2",
-    "@livekit/components-react": "^2.9.25",
-    "@livekit/components-styles": "^1.2.0",
     "@phosphor-icons/react": "^2.1.10",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^13.1.0",
@@ -32,6 +32,7 @@
     "@testing-library/jest-dom": "^6.4.0",
     "@testing-library/react": "^16.0.0",
     "@testing-library/user-event": "^14.5.0",
+    "@vitejs/plugin-basic-ssl": "^1.2.0",
     "@vitejs/plugin-react": "^4.3.1",
     "eslint": "^8.57.0",
     "eslint-plugin-react": "^7.34.0",

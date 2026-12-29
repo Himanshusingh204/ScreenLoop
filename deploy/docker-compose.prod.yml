@@ -1,0 +1,59 @@
+# One machine, HTTPS everywhere, media server and relay included.
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+# Open in the firewall: 80, 443, 7881 TCP; 443, 7882, 3478, 49160-49200 UDP; 3478 TCP.
+name: screenloop
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment: ["DOMAIN=${DOMAIN:?set DOMAIN in deploy/.env}"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    depends_on: [client, server, livekit]
+
+  client:
+    build: { context: ../client }
+    restart: unless-stopped
+
+  server:
+    build: { context: ../server }
+    restart: unless-stopped
+    environment:
+      PORT: "4000"
+      NODE_ENV: production
+      TRUST_PROXY: "true" # safe here: only Caddy can reach this port
+      ALLOWED_ORIGIN: https://${DOMAIN}
+      LIVEKIT_URL: wss://livekit.${DOMAIN}
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: screenloop
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in deploy/.env}
+      TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+      TURN_SECRET: ${TURN_SECRET:?set TURN_SECRET in deploy/.env}
+      METRICS_TOKEN: ${METRICS_TOKEN:?set METRICS_TOKEN in deploy/.env}
+
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
+    ports: ["7881:7881", "7882:7882/udp"]
+    environment:
+      LIVEKIT_KEYS: "screenloop: ${LIVEKIT_API_SECRET}"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc: { tcp_port: 7881, udp_port: 7882, use_external_ip: true }
+
+  # Relay for networks that block direct connections (many mobile and office networks)
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    network_mode: host
+    environment: ["DETECT_EXTERNAL_IP=yes"]
+    # The denied ranges stop anyone using the relay to reach this machine's private network
+    command: >-
+      -n --log-file=stdout --no-cli --use-auth-secret --static-auth-secret=${TURN_SECRET} --realm=${DOMAIN}
+      --min-port=49160 --max-port=49200 --no-multicast-peers
+      --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255
+      --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255
+      --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255
+
+volumes:
+  caddy_data:

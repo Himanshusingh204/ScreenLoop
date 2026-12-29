@@ -2,8 +2,8 @@
 export const ROADMAP_PHASES = [
   {
     id: 'sfu',
-    title: 'LiveKit SFU & Cinema Audio',
-    tagline: 'Enterprise-grade video pipeline replacing mesh bottleneck with dedicated SFU.',
+    title: 'Picture and sound',
+    tagline: 'One upload from the host, however many friends are watching.',
     items: [
       { title: 'LiveKit SFU integration (1x upload scaling to 10+ viewers)', status: 'done' },
       { title: 'Cinema audio preset (48kHz stereo, voice filtering bypassed)', status: 'done' },
@@ -16,7 +16,7 @@ export const ROADMAP_PHASES = [
   {
     id: 'chat',
     title: 'Chat & Interaction',
-    tagline: 'Rich, encrypted real-time chat and interactive reactions for all participants.',
+    tagline: 'Encrypted chat and reactions for everyone in the room.',
     items: [
       { title: 'URL auto-linkification in chat', status: 'done' },
       { title: 'Copy message button', status: 'done' },
@@ -29,7 +29,7 @@ export const ROADMAP_PHASES = [
   {
     id: 'a11y',
     title: 'Keyboard & Accessibility',
-    tagline: 'Reaching WCAG 2.1 AA across every button, overlay, and screen reader.',
+    tagline: 'Working towards WCAG 2.1 AA everywhere.',
     items: [
       { title: 'Escape key handling (modals, fullscreen, sidebar)', status: 'done' },
       { title: 'Volume slider screen-reader labels', status: 'done' },
@@ -37,7 +37,7 @@ export const ROADMAP_PHASES = [
       { title: 'Fullscreen shortcut hints (F key)', status: 'done' },
       { title: 'Tooltips and ARIA labels on all control bar buttons', status: 'done' },
       { title: 'On-device live captions, English translation and recap (Whisper in the browser)', status: 'done' },
-      { title: 'Audio description track support', status: 'planned' },
+      { title: 'Audio description track support', status: 'done' },
     ],
   },
   {
